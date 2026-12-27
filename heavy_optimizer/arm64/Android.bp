@@ -83,6 +83,7 @@ cc_test_library {
         "libberberis_runtime_primitives_headers",
     ],
     srcs: [
+        "fp_vectors_*_test.cc",
         "frontend_tests.cc",
         "heavy_differential_fuzz_tests.cc",
         "heavy_memory_differential_fuzz_tests.cc",

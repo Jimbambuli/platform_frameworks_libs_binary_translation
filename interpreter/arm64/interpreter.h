@@ -40,6 +40,10 @@
 #include "berberis/runtime_primitives/interpret_helpers.h"
 #include "berberis/runtime_primitives/runtime_library.h"
 
+// The guest's rounding mode and exception flags are the host's MXCSR: the compiler must not move,
+// fold or drop floating-point operations, and < and > signal a quiet NaN as Arm's do.
+#pragma STDC FENV_ACCESS ON
+
 namespace berberis {
 
 class Interpreter {
@@ -5766,6 +5770,7 @@ class Interpreter {
       } else {
         memcpy(&src_m, &state_->cpu.v[args.rm], 4);
       }
+      FpCheckCompareNaNs(src_n, src_m, args.signal_nans);
 
       if (std::isnan(src_n) || std::isnan(src_m)) {
         // Unordered: N=0, Z=0, C=1, V=1
@@ -5790,6 +5795,7 @@ class Interpreter {
       } else {
         memcpy(&src_m, &state_->cpu.v[args.rm], 8);
       }
+      FpCheckCompareNaNs(src_n, src_m, args.signal_nans);
 
       if (std::isnan(src_n) || std::isnan(src_m)) {
         flags = CPUState::kFlagCarry | CPUState::kFlagOverflow;
@@ -5854,6 +5860,7 @@ class Interpreter {
       float src_m;
       memcpy(&src_n, &state_->cpu.v[args.rn], 4);
       memcpy(&src_m, &state_->cpu.v[args.rm], 4);
+      FpCheckCompareNaNs(src_n, src_m, args.signal_nans);
       if (std::isnan(src_n) || std::isnan(src_m)) {
         flags = CPUState::kFlagCarry | CPUState::kFlagOverflow;
       } else if (src_n == src_m) {
@@ -5868,6 +5875,7 @@ class Interpreter {
       double src_m;
       memcpy(&src_n, &state_->cpu.v[args.rn], 8);
       memcpy(&src_m, &state_->cpu.v[args.rm], 8);
+      FpCheckCompareNaNs(src_n, src_m, args.signal_nans);
       if (std::isnan(src_n) || std::isnan(src_m)) {
         flags = CPUState::kFlagCarry | CPUState::kFlagOverflow;
       } else if (src_n == src_m) {
@@ -9743,6 +9751,15 @@ class Interpreter {
     return x != x && (std::bit_cast<FpBitsOf<F>>(x) >> (sizeof(F) == 4 ? 22 : 51)) & 1;
   }
 
+  // Arm ARM FPCompare: IOC for a signalling NaN, with FCMPE for a quiet one too.
+  template <typename F>
+  void FpCheckCompareNaNs(F a, F b, bool signal_all) {
+    FpCheckFlushedInputs({a, b});
+    for (F x : {a, b}) {
+      if (std::isnan(x) && (signal_all || !FpIsQuietNaN(x))) state_->cpu.emulated_fpsr |= 1u;
+    }
+  }
+
   // Arm ARM FPProcessNaNs: the first signalling NaN operand (quieted, IOC), else the first quiet
   // NaN operand, else the default NaN; under FPCR.DN always the default NaN. Arm's default NaN is
   // positive (x86's is negative).
@@ -10636,3 +10653,5 @@ class Interpreter {
 };
 
 }  // namespace berberis
+
+#pragma STDC FENV_ACCESS DEFAULT
