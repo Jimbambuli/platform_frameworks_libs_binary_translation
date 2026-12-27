@@ -67,11 +67,17 @@ namespace {
 //
 // Note that a _user_ sent signal which is typically synchronious, such as SIGSEGV,
 // can continue until pending signals check.
-bool IsPendingSignalWithoutRecoveryCodeFatal(siginfo_t* info) {
+// region digitalis
+bool IsPendingSignalWithoutRecoveryCodeFatal(siginfo_t* info, uintptr_t host_pc) {
+// endregion
   switch (info->si_signo) {
+    // region digitalis
+    case SIGILL:
+      // An undefined guest instruction (UndefinedInsn) names the guest's address, not the host's.
+      return SI_FROMKERNEL(info) && info->si_addr == reinterpret_cast<void*>(host_pc);
+    // endregion
     case SIGSEGV:
     case SIGBUS:
-    case SIGILL:
     case SIGFPE:
       return SI_FROMKERNEL(info);
     default:
@@ -193,7 +199,9 @@ void HandleHostSignal(int sig, siginfo_t* info, void* context) {
       if (!IsConfigFlagSet(kAccurateSigsegv)) {
         // We often get asynchronious signals at instructions with recovery code.
         // This is okay when the recovery is accurate, but highly fragile with inaccurate recovery.
-        if (!IsPendingSignalWithoutRecoveryCodeFatal(info)) {
+        // region digitalis
+        if (!IsPendingSignalWithoutRecoveryCodeFatal(info, addr)) {
+        // endregion
           TRACE("Skipping imprecise context recovery for non-fatal signal");
           TRACE("Guest signal handler suspended, continue");
           // region digitalis
@@ -283,7 +291,9 @@ void HandleHostSignal(int sig, siginfo_t* info, void* context) {
       // Failed to find recovery code.
       // Translated code should be arranged to continue till
       // the next pending signals check unless it's fatal.
-      if (IsPendingSignalWithoutRecoveryCodeFatal(info)) {
+      // region digitalis
+      if (IsPendingSignalWithoutRecoveryCodeFatal(info, addr)) {
+      // endregion
         // region digitalis - log fatal no-recovery host signals to logcat.
         // Promoted from TRACE-only (visible only when berberis.tracing is set)
         // to __android_log_print so the diagnostic is captured unconditionally.
