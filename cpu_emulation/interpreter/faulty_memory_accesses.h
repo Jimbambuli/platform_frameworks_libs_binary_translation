@@ -29,6 +29,11 @@ struct FaultyLoadResult {
 FaultyLoadResult FaultyLoad(const void* addr, uint8_t data_bytes);
 bool FaultyStore(void* addr, uint8_t data_bytes, uint64_t value);
 
+// region digitalis
+// Whether a store to all of the bytes would fault; changes none (for atomic instructions).
+bool FaultyStoreProbe(void* addr, uint8_t data_bytes);
+// endregion
+
 void AddFaultyMemoryAccessRecoveryCode();
 void* FindFaultyMemoryAccessRecoveryAddrForTesting(void* fault_addr);
 
