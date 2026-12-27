@@ -548,6 +548,7 @@ class HeavyOptimizerFrontend {
   void AdvSimdSingleStruct(const Decoder::AdvSimdSingleStructArgs& args);
 
   void AdvSimdTwoRegMisc(const Decoder::AdvSimdTwoRegMiscArgs& args);
+  void GenUcvtfSingle(FpRegister xn);
   void AdvSimdTwoRegMiscLowering(const Decoder::AdvSimdTwoRegMiscArgs& args);
 
   void AdvSimdScalarTwoRegMisc(const Decoder::AdvSimdScalarTwoRegMiscArgs& args);
