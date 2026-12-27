@@ -16,6 +16,9 @@
 
 #include "berberis/runtime_library/runtime_library.h"
 
+// region digitalis
+#include <sys/mman.h>
+// endregion
 #include <sys/syscall.h>
 
 #include "berberis/base/checks.h"
@@ -63,8 +66,13 @@ extern "C" __attribute__((used, __visibility__("hidden"))) void berberis_HandleN
   // endregion
   siginfo_t info{};
   info.si_signo = SIGSEGV;
-  info.si_code = SEGV_ACCERR;
   info.si_addr = ToHostAddr<void>(GetInsnAddr(cpu));
+  // region digitalis
+  const uintptr_t page = GetInsnAddr(cpu) & ~uintptr_t{4095};
+  unsigned char resident;
+  const bool mapped = mincore(reinterpret_cast<void*>(page), 1, &resident) == 0;
+  info.si_code = mapped ? SEGV_ACCERR : SEGV_MAPERR;
+  // endregion
   syscall(SYS_rt_tgsigqueueinfo, GetpidSyscall(), GettidSyscall(), SIGSEGV, &info);
 }
 
