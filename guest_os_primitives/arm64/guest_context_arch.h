@@ -46,7 +46,11 @@ class GuestContext {
     memcpy(ctx_.uc_mcontext.regs, cpu->x, sizeof(ctx_.uc_mcontext.regs));
     ctx_.uc_mcontext.sp = cpu->sp;
     ctx_.uc_mcontext.pc = cpu->insn_addr;
-    ctx_.uc_mcontext.pstate = cpu->flags;
+    // PSTATE has N, Z, C, V in bits 31 to 28 (CPUState::flags has the host's layout).
+    ctx_.uc_mcontext.pstate = ((cpu->flags & CPUState::kFlagNegative) ? 1u << 31 : 0) |
+                              ((cpu->flags & CPUState::kFlagZero) ? 1u << 30 : 0) |
+                              ((cpu->flags & CPUState::kFlagCarry) ? 1u << 29 : 0) |
+                              ((cpu->flags & CPUState::kFlagOverflow) ? 1u << 28 : 0);
 
     // Per the Linux arm64 ABI, FPSIMD state is delivered to the guest signal
     // handler as a chained _aarch64_ctx block at the start of
@@ -80,7 +84,11 @@ class GuestContext {
     memcpy(cpu->x, ctx_.uc_mcontext.regs, sizeof(ctx_.uc_mcontext.regs));
     cpu->sp = ctx_.uc_mcontext.sp;
     cpu->insn_addr = ctx_.uc_mcontext.pc;
-    cpu->flags = static_cast<uint16_t>(ctx_.uc_mcontext.pstate);
+    const uint64_t pstate = ctx_.uc_mcontext.pstate;
+    cpu->flags = static_cast<uint16_t>(((pstate >> 31 & 1) ? CPUState::kFlagNegative : 0) |
+                                       ((pstate >> 30 & 1) ? CPUState::kFlagZero : 0) |
+                                       ((pstate >> 29 & 1) ? CPUState::kFlagCarry : 0) |
+                                       ((pstate >> 28 & 1) ? CPUState::kFlagOverflow : 0));
 
     // Restore FPSIMD from the chained block at the start of __reserved.
     // If the guest handler clobbered or unchained the FPSIMD context, the
@@ -94,6 +102,9 @@ class GuestContext {
       cpu->cached_fpcr = fpsimd->fpcr;
     }
   }
+
+  // The address of a memory access the kernel refused (sigcontext's fault_address).
+  void SetFaultAddress(uint64_t address) { ctx_.uc_mcontext.fault_address = address; }
 
   void* ptr() { return &ctx_; }
   size_t size() const { return sizeof(ctx_); }

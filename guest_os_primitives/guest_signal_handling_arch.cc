@@ -57,6 +57,13 @@ void ProcessGuestSignal(GuestThread* thread, const Guest_sigaction* sa, Guest_si
   ThreadState* state = thread->state();
   GuestContext ctx;
   ctx.Save(&state->cpu);
+  // region digitalis
+#if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
+  if (info->si_signo == SIGSEGV || info->si_signo == SIGBUS) {
+    ctx.SetFaultAddress(reinterpret_cast<uintptr_t>(info->si_addr));
+  }
+#endif
+  // endregion
 
   // region digitalis - capture pre-altstack SP for diagnostics (arm64-guest
   // only; consumed by the forensics TRACE below).
