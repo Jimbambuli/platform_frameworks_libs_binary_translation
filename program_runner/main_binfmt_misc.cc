@@ -30,6 +30,10 @@ int main(int argc, const char* argv[], [[maybe_unused]] char* envp[]) {
   if (!berberis::Run(
           /* vdso_path */ nullptr,
           /* loader_path */ nullptr,
+          // region digitalis
+          // With the flag P the kernel passes the program's full path, then the caller's argv.
+          /* executable_path */ argv[1],
+          // endregion
           argc - 2,
           &argv[2],
           envp,

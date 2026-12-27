@@ -21,8 +21,14 @@
 
 namespace berberis {
 
+// region digitalis
+// argv[0] is the name the program was called by, which need not be a path to it.
+// endregion
 bool Run(const char* vdso_path,
          const char* loader_path,
+         // region digitalis
+         const char* executable_path,
+         // endregion
          int argc,
          const char* argv[],
          char* envp[],
