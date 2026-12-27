@@ -5470,25 +5470,25 @@ class Interpreter {
           return;
         }
         case 0b001000:  // FRINTN (round to nearest, ties to even)
-          result = std::nearbyint(src);
+          result = FpRoundInt(src, FpRound::kNearest);
           break;
         case 0b001001:  // FRINTP (round toward +inf)
-          result = std::ceil(src);
+          result = FpRoundInt(src, FpRound::kPlusInf);
           break;
         case 0b001010:  // FRINTM (round toward -inf)
-          result = std::floor(src);
+          result = FpRoundInt(src, FpRound::kMinusInf);
           break;
         case 0b001011:  // FRINTZ (round toward zero)
-          result = std::trunc(src);
+          result = FpRoundInt(src, FpRound::kZero);
           break;
         case 0b001100:  // FRINTA (round to nearest, ties away from zero)
-          result = std::round(src);
+          result = FpRoundInt(src, FpRound::kTiesAway);
           break;
         case 0b001110:  // FRINTX (round to nearest, exact, signal inexact)
-          result = std::rint(src);
+          result = FpRoundInt(src, FpRound::kFpcr, true);
           break;
         case 0b001111:  // FRINTI (round using FPCR rounding mode)
-          result = std::rint(src);
+          result = FpRoundInt(src, FpRound::kFpcr);
           break;
         // FRINTTS scalar (FP32).
         case 0b010000:  // FRINT32Z
@@ -5551,25 +5551,25 @@ class Interpreter {
           return;
         }
         case 0b001000:  // FRINTN
-          result = std::nearbyint(src);
+          result = FpRoundInt(src, FpRound::kNearest);
           break;
         case 0b001001:  // FRINTP
-          result = std::ceil(src);
+          result = FpRoundInt(src, FpRound::kPlusInf);
           break;
         case 0b001010:  // FRINTM
-          result = std::floor(src);
+          result = FpRoundInt(src, FpRound::kMinusInf);
           break;
         case 0b001011:  // FRINTZ
-          result = std::trunc(src);
+          result = FpRoundInt(src, FpRound::kZero);
           break;
         case 0b001100:  // FRINTA
-          result = std::round(src);
+          result = FpRoundInt(src, FpRound::kTiesAway);
           break;
         case 0b001110:  // FRINTX
-          result = std::rint(src);
+          result = FpRoundInt(src, FpRound::kFpcr, true);
           break;
         case 0b001111:  // FRINTI
-          result = std::rint(src);
+          result = FpRoundInt(src, FpRound::kFpcr);
           break;
         // FRINTTS scalar (FP64).
         case 0b010000:  // FRINT32Z
@@ -7634,71 +7634,39 @@ class Interpreter {
       case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV:
       case Decoder::AdvSimdTwoRegMiscOpcode::kFrintxV:
       case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV: {
-        auto apply_round_f32 = [&](float x) -> float {
-          if (x != x) return x;  // NaN propagates
-          switch (args.opcode) {
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintnV:
-              return nearbyintf(x);    // ties-to-even (default FE_TONEAREST)
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintaV:
-              return roundf(x);        // ties-away-from-zero
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintmV:
-              return floorf(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintpV:
-              return ceilf(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV:
-              return truncf(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintxV:
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV:
-              return rintf(x);         // current FPCR rounding mode
-            default:
-              return 0.0f;
-          }
-        };
-        // FP16 form (FRINT* v.4h / v.8h).
+        using O = Decoder::AdvSimdTwoRegMiscOpcode;
+        const O o = args.opcode;
+        const FpRound mode = o == O::kFrintnV   ? FpRound::kNearest
+                             : o == O::kFrintaV ? FpRound::kTiesAway
+                             : o == O::kFrintmV ? FpRound::kMinusInf
+                             : o == O::kFrintpV ? FpRound::kPlusInf
+                             : o == O::kFrintzV ? FpRound::kZero
+                                                : FpRound::kFpcr;
+        const bool exact = o == O::kFrintxV;
         if (args.is_fp16) {
           uint8_t fp_count = args.q ? 8 : 4;
           for (uint8_t i = 0; i < fp_count; i++) {
             uint16_t h;
             memcpy(&h, reinterpret_cast<const uint8_t*>(&src) + i * 2, 2);
-            uint16_t rh = FpSingleToHalf(apply_round_f32(FpHalfToSingle(h)));
+            uint16_t rh = FpSingleToHalf(FpRoundInt(FpHalfToSingle(h), mode, exact));
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 2, &rh, 2);
           }
           break;
         }
         // std FP32/FP64 FRINT*. `args.size`
         // here is (bit23=a, bit22=sz); only bit22 selects FP32 (0) vs FP64 (1).
-        auto apply_round_f64 = [&](double x) -> double {
-          if (x != x) return x;
-          switch (args.opcode) {
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintnV:
-              return nearbyint(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintaV:
-              return round(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintmV:
-              return floor(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintpV:
-              return ceil(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV:
-              return trunc(x);
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintxV:
-            case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV:
-              return rint(x);
-            default:
-              return 0.0;
-          }
-        };
         uint8_t fp_esize = (args.size & 1) ? 8 : 4;
         uint8_t fp_count = vec_len / fp_esize;
         for (uint8_t i = 0; i < fp_count; i++) {
           if (fp_esize == 4) {
             float f;
             memcpy(&f, reinterpret_cast<const uint8_t*>(&src) + i * 4, 4);
-            f = apply_round_f32(f);
+            f = FpRoundInt(f, mode, exact);
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 4, &f, 4);
           } else {
             double d;
             memcpy(&d, reinterpret_cast<const uint8_t*>(&src) + i * 8, 8);
-            d = apply_round_f64(d);
+            d = FpRoundInt(d, mode, exact);
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 8, &d, 8);
           }
         }
@@ -9860,7 +9828,7 @@ class Interpreter {
   // FPSR.QC: cumulative saturation flag, set by every saturating integer op that saturates.
   void SetFpsrQc() { state_->cpu.emulated_fpsr |= uint32_t{1} << 27; }
 
-  enum class FpRound { kNearest, kPlusInf, kMinusInf, kZero, kTiesAway };
+  enum class FpRound { kNearest, kPlusInf, kMinusInf, kZero, kTiesAway, kFpcr };
 
   template <typename F>
   static F FpRoundToIntegral(F v, FpRound r) {
@@ -9880,9 +9848,25 @@ class Interpreter {
       case FpRound::kPlusInf: return std::ceil(v);
       case FpRound::kMinusInf: return std::floor(v);
       case FpRound::kZero: return std::trunc(v);
-      case FpRound::kTiesAway: return std::round(v);
+      case FpRound::kTiesAway: {  // not std::round, which may raise the inexact flag
+        if (!std::isfinite(v)) return v;
+        const F t = std::trunc(v);
+        return std::fabs(v - t) >= F{0.5} ? t + std::copysign(F{1}, v) : t;
+      }
+      case FpRound::kFpcr:
+        return std::nearbyint(v);
     }
     return v;
+  }
+
+  // Arm ARM FPRoundInt; only FRINTX (`exact`) tells about an inexact result.
+  template <typename F>
+  F FpRoundInt(F v, FpRound r, bool exact = false) {
+    FpCheckFlushedInputs({v});
+    if (std::isnan(v)) return FpProcessNaNs({v});
+    const F x = FpRoundToIntegral(v, r);
+    if (exact && x != v) state_->cpu.emulated_fpsr |= 1u << 4;  // IXC
+    return x;
   }
 
   // Arm ARM FPToFixed with fbits=0: round, then saturate to a `bits`-wide (un)signed

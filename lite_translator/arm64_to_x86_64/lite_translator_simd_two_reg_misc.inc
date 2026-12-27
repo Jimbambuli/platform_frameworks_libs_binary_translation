@@ -1328,13 +1328,14 @@
       case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV: {
         int8_t round_imm;
         switch (args.opcode) {
-          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintnV: round_imm = 0x00; break;
-          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintmV: round_imm = 0x01; break;
-          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintpV: round_imm = 0x02; break;
-          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV: round_imm = 0x03; break;
+          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintnV: round_imm = 0x08; break;
+          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintmV: round_imm = 0x09; break;
+          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintpV: round_imm = 0x0A; break;
+          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV: round_imm = 0x0B; break;
           // FRINTX / FRINTI follow the current FPCR rounding mode; we treat
           // MXCSR (default RNE) as the canonical mode.  imm=0x04 sets the
           // ROUND* "use MXCSR" bit.
+          case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV: round_imm = 0x0C; break;
           default: round_imm = 0x04; break;
         }
         if (args.is_fp16) {

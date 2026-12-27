@@ -5115,12 +5115,24 @@ void HeavyOptimizerFrontend::FpDataProc1Lowering(const Decoder::FpDataProc1Args&
     bool is_sqrt = false;
     switch (args.opcode) {
       case 0b000011: is_sqrt = true; break;         // FSQRT
-      case 0b001000: round_imm = int8_t{0x00}; break;  // FRINTN
-      case 0b001001: round_imm = int8_t{0x02}; break;  // FRINTP
-      case 0b001010: round_imm = int8_t{0x01}; break;  // FRINTM
-      case 0b001011: round_imm = int8_t{0x03}; break;  // FRINTZ
-      case 0b001110: round_imm = int8_t{0x00}; break;  // FRINTX
-      case 0b001111: round_imm = int8_t{0x08}; break;  // FRINTI
+      case 0b001000:
+        round_imm = int8_t{0x08};
+        break;  // FRINTN
+      case 0b001001:
+        round_imm = int8_t{0x0A};
+        break;  // FRINTP
+      case 0b001010:
+        round_imm = int8_t{0x09};
+        break;  // FRINTM
+      case 0b001011:
+        round_imm = int8_t{0x0B};
+        break;  // FRINTZ
+      case 0b001110:
+        round_imm = int8_t{0x04};
+        break;  // FRINTX
+      case 0b001111:
+        round_imm = int8_t{0x0C};
+        break;  // FRINTI
       default:
         UndefinedReturningVoid();
         return;
@@ -5276,12 +5288,24 @@ void HeavyOptimizerFrontend::FpDataProc1Lowering(const Decoder::FpDataProc1Args&
     int8_t round_imm = 0;
     bool is_frint = true;
     switch (args.opcode) {
-      case 0b001000: round_imm = int8_t{0x00}; break;  // FRINTN (nearest-even)
-      case 0b001001: round_imm = int8_t{0x02}; break;  // FRINTP (toward +inf)
-      case 0b001010: round_imm = int8_t{0x01}; break;  // FRINTM (toward -inf)
-      case 0b001011: round_imm = int8_t{0x03}; break;  // FRINTZ (toward zero)
-      case 0b001110: round_imm = int8_t{0x00}; break;  // FRINTX (FPCR; RNE)
-      case 0b001111: round_imm = int8_t{0x08}; break;  // FRINTI (SAE+RNE)
+      case 0b001000:
+        round_imm = int8_t{0x08};
+        break;  // FRINTN (nearest-even)
+      case 0b001001:
+        round_imm = int8_t{0x0A};
+        break;  // FRINTP (toward +inf)
+      case 0b001010:
+        round_imm = int8_t{0x09};
+        break;  // FRINTM (toward -inf)
+      case 0b001011:
+        round_imm = int8_t{0x0B};
+        break;  // FRINTZ (toward zero)
+      case 0b001110:
+        round_imm = int8_t{0x04};
+        break;  // FRINTX (FPCR; RNE)
+      case 0b001111:
+        round_imm = int8_t{0x0C};
+        break;  // FRINTI (SAE+RNE)
       default: is_frint = false; break;
     }
     if (is_frint) {
@@ -11791,13 +11815,26 @@ void HeavyOptimizerFrontend::AdvSimdTwoRegMiscLowering(const Decoder::AdvSimdTwo
     case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV: {
       int8_t round_imm;
       switch (args.opcode) {
-        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintnV: round_imm = int8_t{0x00}; break;
-        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintmV: round_imm = int8_t{0x01}; break;
-        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintpV: round_imm = int8_t{0x02}; break;
-        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV: round_imm = int8_t{0x03}; break;
+        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintnV:
+          round_imm = int8_t{0x08};
+          break;
+        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintmV:
+          round_imm = int8_t{0x09};
+          break;
+        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintpV:
+          round_imm = int8_t{0x0A};
+          break;
+        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintzV:
+          round_imm = int8_t{0x0B};
+          break;
         // FRINTX / FRINTI follow the current FPCR rounding mode; treat MXCSR
         // (default RNE) as the canonical mode via the ROUND* "use MXCSR" bit.
-        default: round_imm = int8_t{0x04}; break;
+        case Decoder::AdvSimdTwoRegMiscOpcode::kFrintiV:
+          round_imm = int8_t{0x0C};
+          break;
+        default:
+          round_imm = int8_t{0x04};
+          break;
       }
       if (args.is_fp16) {
         // FP16 .4H/.8H FRINT* via F16C round-trip + ROUNDPS imm. Exact for FP16: an
