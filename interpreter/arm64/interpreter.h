@@ -5419,7 +5419,7 @@ class Interpreter {
           result = FpNaNResult(std::sqrt(src), {src});
           break;
         case 0b000101: {  // FCVT Dd, Sn (single -> double)
-          double d = static_cast<double>(src);
+          double d = FpConvert<double>(src);
           state_->cpu.v[args.rd] = 0;
           memcpy(&state_->cpu.v[args.rd], &d, 8);
           return;
@@ -5490,13 +5490,14 @@ class Interpreter {
           result = FpNaNResult(std::sqrt(src), {src});
           break;
         case 0b000100: {  // FCVT Sd, Dn (double -> single)
-          float f = static_cast<float>(src);
+          float f = FpConvert<float>(src);
           state_->cpu.v[args.rd] = 0;
           memcpy(&state_->cpu.v[args.rd], &f, 4);
           return;
         }
         case 0b000111: {  // FCVT Hd, Dn (double -> half) - approximate
           // One rounding: through the single rounded to odd.
+          FpCheckCompareNaNs(src, src, false);  // IOC
           uint16_t half = FpSingleToHalf(std::bit_cast<float>(FpDoubleToFloatRtO(src)));
           state_->cpu.v[args.rd] = 0;
           memcpy(&state_->cpu.v[args.rd], &half, 2);
@@ -5565,7 +5566,7 @@ class Interpreter {
       if (opcode == 0b000101) {
         // FCVT Dd, Hn (half -> double)
         float f = FpHalfToSingle(bits);
-        double d = static_cast<double>(f);
+        double d = FpConvert<double>(f);
         state_->cpu.v[args.rd] = 0;
         memcpy(&state_->cpu.v[args.rd], &d, 8);
         return;
@@ -6128,6 +6129,7 @@ class Interpreter {
         // FpDoubleToFloatRtO helper shipped for vector FCVTXN.
         double d;
         memcpy(&d, &src, sizeof(d));
+        FpConvert<float>(d);  // the flags
         uint32_t f_bits = FpDoubleToFloatRtO(d);
         memcpy(&result, &f_bits, sizeof(f_bits));
         break;
@@ -7844,7 +7846,7 @@ class Interpreter {
           for (uint8_t i = 0; i < 2; i++) {
             float f;
             memcpy(&f, reinterpret_cast<const uint8_t*>(&src) + src_off + i * 4, 4);
-            double d = static_cast<double>(f);
+            double d = FpConvert<double>(f);
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 8, &d, 8);
           }
         } else if (args.size == 0b00) {
@@ -7871,7 +7873,7 @@ class Interpreter {
           for (uint8_t i = 0; i < 2; i++) {
             double d;
             memcpy(&d, reinterpret_cast<const uint8_t*>(&src) + i * 8, 8);
-            float f = static_cast<float>(d);
+            float f = FpConvert<float>(d);
             memcpy(reinterpret_cast<uint8_t*>(&result) + dst_off + i * 4, &f, 4);
           }
         } else if (args.size == 0b00) {
@@ -7920,6 +7922,7 @@ class Interpreter {
         for (uint8_t i = 0; i < 2; i++) {
           double d;
           memcpy(&d, reinterpret_cast<const uint8_t*>(&src) + i * 8, 8);
+          FpConvert<float>(d);  // the flags
           uint32_t f_bits = FpDoubleToFloatRtO(d);
           memcpy(reinterpret_cast<uint8_t*>(&result) + dst_off + i * 4, &f_bits, 4);
         }
@@ -9583,6 +9586,14 @@ class Interpreter {
     }
     if (state_->cpu.cached_fpcr & (1u << 25)) out = kDefault;  // FPCR.DN
     return std::bit_cast<F>(out);
+  }
+
+  // Arm ARM FPConvert between single and double precision.
+  template <typename To, typename From>
+  To FpConvert(From x) {
+    FpCheckFlushedInputs({x});
+    const To r = static_cast<To>(x);
+    return FpNaNResult(r, {r});
   }
 
   // A host result `r` of an operation on `ops`, with Arm's NaN result if it is a NaN.
