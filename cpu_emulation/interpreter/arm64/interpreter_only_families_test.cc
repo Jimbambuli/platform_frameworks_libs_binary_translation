@@ -1194,6 +1194,21 @@ TEST_F(Arm64InterpreterOnlyTest, TaggedPointerValueSurvivesInRegister) {
   EXPECT_EQ(state_.cpu.x[1], tagged);
 }
 
+// FCVT Hd, Dn rounds once: by way of single the second value would become a tie and end as 0x3c00.
+TEST_F(Arm64InterpreterOnlyTest, FcvtDoubleToHalfRoundsOnce) {
+  const struct {
+    double value;
+    uint16_t half;
+  } kCases[] = {
+      {2.0, 0x4000}, {0x1.0020000001p0, 0x3c01}, {0x1.002p0, 0x3c00}, {-0x1.0020000001p0, 0xbc01}};
+  for (const auto& c : kCases) {
+    state_.cpu.v[1] = 0;
+    memcpy(&state_.cpu.v[1], &c.value, sizeof(c.value));
+    Interpret(0x1e63c020);  // fcvt h0, d1
+    EXPECT_TRUE(state_.cpu.v[0] == c.half) << c.value;
+  }
+}
+
 // MRS of the ID registers, as Linux emulates it for user space.
 TEST_F(Arm64InterpreterOnlyTest, MrsIdRegisters) {
   const struct {

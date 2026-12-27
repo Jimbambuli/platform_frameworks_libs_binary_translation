@@ -5146,28 +5146,18 @@ void HeavyOptimizerFrontend::FpDataProc1Lowering(const Decoder::FpDataProc1Args&
     return;
   }
 
-  // FCVT Hd, Sn / FCVT Hd, Dn (opcode 0b000111): narrow to half. Needs F16C. For
-  // a double source, narrow double->single first (into a zeroed reg so lanes 1..3
-  // stay +0.0), then VCVTPS2PH single->half. Mirrors lite_translator_fp_dataproc.
+  // FCVT Hd, Sn / FCVT Hd, Dn (opcode 0b000111): narrow to half. Needs F16C.
+  // The single goes into a zeroed reg, so lanes 1..3 stay +0.0. Mirrors
+  // lite_translator_fp_dataproc.
   if (args.opcode == 0b000111) {
-    if (!host_platform::kHasF16C) {
+    // A FP64 source is the interpreter's: by way of single it would be rounded twice.
+    if (!host_platform::kHasF16C || is_double) {
       UndefinedReturningVoid();
       return;
     }
     FpRegister src = GetVRegScalar(args.rn, is_double);
     FpRegister s32 = AllocZeroedSimdReg();  // lanes 1..3 = +0.0
-    if (is_double) {
-      // Narrow double->single into a fresh reg, then MOVSS lane 0 into the
-      // zeroed s32. Funneling the double path through the same MOVSS-into-zeroed
-      // step as the single path keeps the narrow's input identical for both (a
-      // Cvtsd2ss result read directly by the in-place VCVTPS2PH does not
-      // materialize under the local optimizer).
-      FpRegister single = AllocZeroedSimdReg();
-      GenRaw<x86_64::Cvtsd2ssXRegXReg>(single.machine_reg(), src.machine_reg());
-      GenRaw<x86_64::MovssXRegXReg>(s32.machine_reg(), single.machine_reg());
-    } else {
-      GenRaw<x86_64::MovssXRegXReg>(s32.machine_reg(), src.machine_reg());  // lane 0 only
-    }
+    GenRaw<x86_64::MovssXRegXReg>(s32.machine_reg(), src.machine_reg());  // lane 0 only
     EmitNarrowF32ToHalfAndStore(args.rd, s32);
     return;
   }

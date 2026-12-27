@@ -266,22 +266,14 @@
       return;
     }
     // FCVT Hd, Sn / FCVT Hd, Dn — narrow to half.  Needs F16C for VCVTPS2PH.
-    // For FP64 source, first narrow double->single via CVTSD2SS into a
-    // zeroed XMM, then VCVTPS2PH narrows single->half and zeroes upper 64.
+    // A FP64 source is the interpreter's: by way of single it would be rounded twice.
     if (args.opcode == 0b000111) {
-      if (!host_platform::kHasF16C) { success_ = false; return; }
+      if (!host_platform::kHasF16C || is_double) { success_ = false; return; }
       SimdRegister xmm_src = AllocTempSimdReg();
       SimdRegister xmm_dst = AllocTempSimdReg();
       if (!success()) { return; }
-      if (is_double) {
-        as_.Movsd(xmm_src, {.base = Assembler::rbp, .disp = src_offset});
-        as_.Pxor(xmm_dst, xmm_dst);
-        as_.Cvtsd2ss(xmm_dst, xmm_src);            // single in xmm_dst lane 0
-        as_.Vcvtps2ph(xmm_dst, xmm_dst, int8_t{0}); // half in xmm_dst lane 0
-      } else {
-        as_.Movss(xmm_src, {.base = Assembler::rbp, .disp = src_offset});
-        as_.Vcvtps2ph(xmm_dst, xmm_src, int8_t{0}); // half in xmm_dst lane 0
-      }
+      as_.Movss(xmm_src, {.base = Assembler::rbp, .disp = src_offset});
+      as_.Vcvtps2ph(xmm_dst, xmm_src, int8_t{4}); // half in xmm_dst lane 0
       as_.Movdqu({.base = Assembler::rbp, .disp = dst_offset}, xmm_dst);
       return;
     }
@@ -657,7 +649,7 @@
       // 64 bits of the XMM dest; lanes 1-3 of the FP32 are zero so the FP16
       // lanes 1-3 are also zero. Storing all 128 bits gives the correct guest
       // register layout: result in low 16, rest zero.
-      as_.Vcvtps2ph(xmm_n, xmm_n, int8_t{0});
+      as_.Vcvtps2ph(xmm_n, xmm_n, int8_t{4});
       as_.Movdqu({.base = Assembler::rbp, .disp = dst_off}, xmm_n);
       return;
     }
