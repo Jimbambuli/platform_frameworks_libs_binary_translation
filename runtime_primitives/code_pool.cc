@@ -42,7 +42,9 @@ void* DataPool::AddRaw(const void* ptr, uint32_t size) {
 void ResetAllExecRegions() {
   GetDefaultCodePoolInstance()->ResetExecRegion();
   GetColdCodePoolInstance()->ResetExecRegion();
-  GetFunctionWrapperCodePoolInstance()->ResetExecRegion();
+  // region digitalis
+  // Not the function wrappers' pool: its region is ELF-backed, and dlopen may hang after fork.
+  // endregion
 }
 
 CodePool<ExecRegionAnonymousFactory>* GetDefaultCodePoolInstance() {
