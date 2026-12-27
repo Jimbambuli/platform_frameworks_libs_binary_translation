@@ -12101,7 +12101,7 @@ TEST_F(Arm64HeavyOptimizerFrontendTest, FrecpsScalarSNaN) {
   SetV128(&state_, 0, 0xDEADBEEFCAFEF00DULL, 0x0123456789ABCDEFULL);
   GuestAddr end_pc = ToGuestAddr(code) + sizeof(code);
   bool ok = false; RunRegion(&state_, code, end_pc, &ok); ASSERT_TRUE(ok);
-  EXPECT_EQ(VLo64(&state_, 0), 0x000000007FC00000ULL);
+  EXPECT_EQ(VLo64(&state_, 0), 0x00000000FFC00000ULL);
   EXPECT_EQ(VUpperHi64(&state_, 0), 0x0ULL);
 }
 TEST_F(Arm64HeavyOptimizerFrontendTest, FrecpsScalarD) {

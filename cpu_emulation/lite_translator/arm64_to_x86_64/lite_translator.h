@@ -231,8 +231,19 @@ class LiteTranslator {
   // Not covered (the interpreter is exact; a check after every FADD/FMUL/FMADD cost matmul 25%
   // in two-gear): the sign of NaNs FADD/FSUB/FMUL/FMA make (Inf-Inf, 0*Inf), FPCR.DN and the
   // signalling-before-quiet order of two NaN sources in arithmetic. FP16 is not guarded.
-  void FpNaNGuardSources(std::initializer_list<uint8_t> srcs, bool is_double, int lanes);
+  // all: only a lane where every source is a NaN leaves the region.
+  void FpNaNGuardSources(std::initializer_list<uint8_t> srcs,
+                         bool is_double,
+                         int lanes,
+                         bool all = false);
   void FpNaNGuardResult(uint8_t rd, bool is_double);
+  // Before rd is written: leaves the region to the interpreter if a lane of `x` is infinite. For
+  // FRSQRTS, whose halved result can be finite where 3 - a*b overflows. Clobbers t1 and t2.
+  void FpExitOnInfinity(SimdRegister x,
+                        SimdRegister t1,
+                        SimdRegister t2,
+                        bool is_double,
+                        int lanes);
 
   // Mirror host MXCSR cumulative exception bits into emulated_fpsr at ARM FPSR
   // positions. Called from every region-exit path: System V x86_64 ABI lets
@@ -267,9 +278,12 @@ class LiteTranslator {
     const bool min_max = op == O::kFmaxV || op == O::kFminV || op == O::kFmaxnmV ||
                          op == O::kFminnmV || op == O::kFmaxpV || op == O::kFminpV ||
                          op == O::kFmaxnmpV || op == O::kFminnmpV;
-    if (args.is_fp16 || (!min_max && op != O::kFdivV)) return AdvSimdThreeSameLowering(args);
+    const bool step = op == O::kFrecpsV || op == O::kFrsqrtsV;
+    if (args.is_fp16 || (!min_max && !step && op != O::kFdivV))
+      return AdvSimdThreeSameLowering(args);
     const bool is_double = args.size & 1;
     if (min_max) FpNaNGuardSources({args.rn, args.rm}, is_double, FpLanes(args.q, is_double));
+    if (step) FpNaNGuardSources({args.rn, args.rm}, is_double, FpLanes(args.q, is_double), true);
     AdvSimdThreeSameLowering(args);
     if (op == O::kFdivV) FpNaNGuardResult(args.rd, is_double);
   }

@@ -1785,6 +1785,9 @@
         !is_frsqrts) {
       success_ = false; return;
     }
+    if ((is_frecps || is_frsqrts) && !args.is_fp16) {
+      FpNaNGuardSources({args.rn, args.rm}, args.size & 1, 1, true);
+    }
     if ((is_frecps || is_frsqrts) && !host_platform::kHasFMA) {
       success_ = false; return;
     }
@@ -1947,8 +1950,6 @@
                                               : int64_t{0x3FF8000000000000LL};
       const int32_t k_sat_bits_s  = is_frecps ? int32_t{0x40000000}
                                               : int32_t{0x3FC00000};
-      const int64_t qnan_bits_d   = int64_t{0x7FF8000000000000LL};
-      const int32_t qnan_bits_s   = int32_t{0x7FC00000};
       const int64_t two_bits_d    = int64_t{0x4000000000000000LL};
       const int32_t two_bits_s    = int32_t{0x40000000};
 
@@ -1989,6 +1990,17 @@
         as_.Movss(xmm_m, {.base = Assembler::rbp, .disp = src_m_off});
       }
 
+      // FPRecipStepFused and FPRSqrtStepFused negate `a` first, so a NaN in it changes its sign.
+      Register tmp_gpr = AllocTempReg();
+      if (use_single) {
+        as_.Movl(tmp_gpr, static_cast<int32_t>(0x80000000));
+        as_.Movd(xmm_mul, tmp_gpr);
+      } else {
+        as_.Movq(tmp_gpr, static_cast<int64_t>(uint64_t{1} << 63));
+        as_.Movq(xmm_mul, tmp_gpr);
+      }
+      as_.Pxor(xmm_n, xmm_mul);
+
       // mul = a * b (only its NaN bit is observed via cmpunord below).
       as_.Movdqa(xmm_mul, xmm_n);
       if (use_single) as_.Mulss(xmm_mul, xmm_m);
@@ -2009,17 +2021,16 @@
       as_.Pandn(xmm_special, xmm_mul);
       // xmm_mul is now free as scratch.
 
-      // Normal-path result = K_fma - a*b via VFNMADD231.  Load K_fma into
-      // xmm_mul (the destination), then VFNMADD231(dest, n, m) -> dest -= n*m.
-      Register tmp_gpr = AllocTempReg();
+      // Result = K_fma + (-a)*b via VFMADD231(dest, n, m) -> dest += n*m; with a NaN operand it
+      // is that NaN, quiet.
       if (use_single) {
         as_.Movl(tmp_gpr, k_fma_bits_s);
         as_.Movd(xmm_mul, tmp_gpr);
-        as_.Vfnmadd231ss(xmm_mul, xmm_n, xmm_m);
+        as_.Vfmadd231ss(xmm_mul, xmm_n, xmm_m);
       } else {
         as_.Movq(tmp_gpr, k_fma_bits_d);
         as_.Movq(xmm_mul, tmp_gpr);
-        as_.Vfnmadd231sd(xmm_mul, xmm_n, xmm_m);
+        as_.Vfmadd231sd(xmm_mul, xmm_n, xmm_m);
       }
 
       // FRSQRTS: divide by 2 (exact one-exponent decrement).  Reuse xmm_n
@@ -2035,6 +2046,7 @@
           as_.Divsd(xmm_mul, xmm_n);
         }
       }
+      if (is_frsqrts && !args.is_fp16) FpExitOnInfinity(xmm_mul, xmm_n, xmm_m, is_double, 1);
       // xmm_mul now holds fma_result.  xmm_n, xmm_m are free as scratch
       // (we reuse them as constant-load targets below).
 
@@ -2051,18 +2063,7 @@
       as_.Pandn(xmm_special, xmm_mul);    // xmm_special = (NOT special) AND fma
       as_.Por(xmm_n, xmm_special);        // xmm_n = result_first
 
-      // Second select: result_final = input_unord ? qnan : result_first.
-      // Build qnan in xmm_m (b is no longer needed).
-      if (use_single) {
-        as_.Movl(tmp_gpr, qnan_bits_s);
-        as_.Movd(xmm_m, tmp_gpr);
-      } else {
-        as_.Movq(tmp_gpr, qnan_bits_d);
-        as_.Movq(xmm_m, tmp_gpr);
-      }
-      as_.Pand(xmm_m, xmm_iu);            // xmm_m = qnan AND iu
-      as_.Pandn(xmm_iu, xmm_n);           // xmm_iu = (NOT iu) AND result_first
-      as_.Por(xmm_m, xmm_iu);             // xmm_m = result_final
+      as_.Movdqa(xmm_m, xmm_n);
 
       // FP16 narrow via Vcvtps2ph (real-FP output, NOT a
       // mask).  Rounds 4 FP32 lanes to 4 FP16 word lanes in dst xmm's low

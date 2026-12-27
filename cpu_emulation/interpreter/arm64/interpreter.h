@@ -9660,6 +9660,14 @@ class Interpreter {
   static uint64_t FpProcessNaN32(uint32_t x) { return x | 0x00400000u; }
   static uint64_t FpProcessNaN64(uint64_t x) { return x | (uint64_t{1} << 51); }
 
+  // Arm ARM FPNeg: the sign bit alone, of a NaN too.
+  static float FpFlipSign(float x) {
+    return std::bit_cast<float>(std::bit_cast<uint32_t>(x) ^ 0x80000000u);
+  }
+  static double FpFlipSign(double x) {
+    return std::bit_cast<double>(std::bit_cast<uint64_t>(x) ^ (uint64_t{1} << 63));
+  }
+
   // Arm ARM FPRecipEstimate / FPRSqrtEstimate for N = 32 or 64 bits (8-bit estimates;
   // round-to-nearest overflow; no FPCR.FZ flushing). Raises IOC/DZC/OFC like the pseudocode;
   // a NaN operand goes through FPProcessNaN (IOC for a signalling NaN, FPCR.DN).
@@ -10384,42 +10392,25 @@ class Interpreter {
     return a * b;
   }
 
-  // FRECPS scalar semantics: (2.0 - a*b), used as a Newton-Raphson refinement
-  // step after FRECPE.  Per ARM ARM C7.2.151 FRECPS:
-  //   - if either operand is NaN, the default NaN is returned
-  //   - if exactly one operand is ±0 and the other is ±inf, result is +2.0
-  //     (unsigned — unlike FMULX which preserves XOR sign)
-  //   - otherwise: FPRecipStepFused = FMA(-a, b, 2.0)  (single rounding)
+  // Arm ARM FPRecipStepFused: 2 - a*b with one rounding; +2 for zero times infinity.
   template <typename FpType>
-  static FpType FrecpsScalar(FpType a, FpType b) {
-    if (std::isnan(a) || std::isnan(b)) {
-      return std::numeric_limits<FpType>::quiet_NaN();
-    }
-    if ((a == FpType{0} && std::isinf(b)) ||
-        (std::isinf(a) && b == FpType{0})) {
-      return FpType{2};
-    }
-    return std::fma(-a, b, FpType{2});
+  FpType FrecpsScalar(FpType a, FpType b) {
+    a = FpFlipSign(a);
+    if (std::isnan(a) || std::isnan(b)) return FpProcessNaNs({a, b});
+    if ((a == FpType{0} && std::isinf(b)) || (std::isinf(a) && b == FpType{0})) return FpType{2};
+    return FpMulAdd(FpType{2}, a, b);
   }
 
-  // FRSQRTS scalar semantics: (3.0 - a*b)/2, used as a Newton-Raphson
-  // refinement step after FRSQRTE.  Per ARM ARM C7.2.155 FRSQRTS:
-  //   - if either operand is NaN, the default NaN is returned
-  //   - if exactly one operand is ±0 and the other is ±inf, result is +1.5
-  //   - otherwise: FPRSqrtStepFused = FMA(-a, b, 3.0) / 2  (FMA single rounding,
-  //     then divide-by-two is exact since it's just an exponent decrement for
-  //     non-denormals; for denormals the divide-by-two is also exact in IEEE
-  //     binary FP)
+  // Arm ARM FPRSqrtStepFused: (3 - a*b) / 2 with one rounding. Halving a factor first keeps a
+  // product near the largest number from overflowing.
   template <typename FpType>
-  static FpType FrsqrtsScalar(FpType a, FpType b) {
-    if (std::isnan(a) || std::isnan(b)) {
-      return std::numeric_limits<FpType>::quiet_NaN();
-    }
-    if ((a == FpType{0} && std::isinf(b)) ||
-        (std::isinf(a) && b == FpType{0})) {
-      return FpType{1.5};
-    }
-    return std::fma(-a, b, FpType{3}) / FpType{2};
+  FpType FrsqrtsScalar(FpType a, FpType b) {
+    a = FpFlipSign(a);
+    if (std::isnan(a) || std::isnan(b)) return FpProcessNaNs({a, b});
+    if ((a == FpType{0} && std::isinf(b)) || (std::isinf(a) && b == FpType{0})) return FpType{1.5};
+    if (std::fabs(a) >= FpType{2}) return FpMulAdd(FpType{1.5}, a / FpType{2}, b);
+    if (std::fabs(b) >= FpType{2}) return FpMulAdd(FpType{1.5}, a, b / FpType{2});
+    return FpMulAdd(FpType{3}, a, b) / FpType{2};
   }
 
   // FMAX / FMIN / FMAXNM / FMINNM scalar semantics, parameterized by FP type.
