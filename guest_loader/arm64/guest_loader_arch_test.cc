@@ -89,16 +89,19 @@ TEST(GuestLoaderArchArm64Test, PopulatesArgvEnvpAndAuxvWithAtPhentAndHwcapCpuid)
   ASSERT_TRUE(auxv.count(AT_EXECFN));
   EXPECT_STREQ(reinterpret_cast<const char*>(auxv[AT_EXECFN]), "/system/bin/test_app");
 
-  constexpr uint64_t kExpectedHwcap =
-      (1UL << 0) |   // HWCAP_FP
-      (1UL << 1) |   // HWCAP_ASIMD
-      (1UL << 3) |   // HWCAP_AES
-      (1UL << 4) |   // HWCAP_PMULL
-      (1UL << 5) |   // HWCAP_SHA1
-      (1UL << 6) |   // HWCAP_SHA2
-      (1UL << 7) |   // HWCAP_CRC32
-      (1UL << 8) |   // HWCAP_ATOMICS
-      (1UL << 11);   // HWCAP_CPUID
+  constexpr uint64_t kExpectedHwcap = (1UL << 0) |   // HWCAP_FP
+                                      (1UL << 1) |   // HWCAP_ASIMD
+                                      (1UL << 3) |   // HWCAP_AES
+                                      (1UL << 4) |   // HWCAP_PMULL
+                                      (1UL << 5) |   // HWCAP_SHA1
+                                      (1UL << 6) |   // HWCAP_SHA2
+                                      (1UL << 7) |   // HWCAP_CRC32
+                                      (1UL << 8) |   // HWCAP_ATOMICS
+                                      (1UL << 11) |  // HWCAP_CPUID
+                                      (1UL << 12) |  // HWCAP_ASIMDRDM
+                                      (1UL << 15) |  // HWCAP_LRCPC
+                                      (1UL << 16) |  // HWCAP_DCPOP
+                                      (1UL << 20);   // HWCAP_ASIMDDP
   EXPECT_EQ(auxv[AT_HWCAP], kExpectedHwcap);
 }
 
