@@ -29,21 +29,26 @@
 
 namespace berberis {
 
+namespace {
+
+// A synchronous signal of the guest instruction at pc, with the kernel's si_code and si_addr.
+void RaiseAtGuestPc(int sig, int code, GuestAddr pc) {
+  siginfo_t info{};
+  info.si_signo = sig;
+  info.si_code = code;
+  info.si_addr = ToHostAddr<void>(pc);
+  syscall(SYS_rt_tgsigqueueinfo, syscall(__NR_getpid), syscall(__NR_gettid), sig, &info);
+}
+
+}  // namespace
+
 void UndefinedInsn(GuestAddr pc) {
   auto* addr = ToHostAddr<const uint32_t>(pc);
   // ARM64 instructions are always 4 bytes.
   uint32_t code;
   memcpy(&code, addr, sizeof(code));
   TRACE_AND_ALOGE("Undefined arm64 instruction 0x%" PRIx32 " at %p", code, addr);
-#ifdef __GLIBC__
-  // Our old 2.17 glibc has a bug resulting in raise() failing after any CLONE_VM.
-  // Work around by calling tgkill directly.
-  pid_t pid = syscall(__NR_getpid);
-  pid_t tid = syscall(__NR_gettid);
-  syscall(SYS_tgkill, pid, tid, SIGILL);
-#else
-  raise(SIGILL);
-#endif
+  RaiseAtGuestPc(SIGILL, ILL_ILLOPC, pc);
 }
 
 void BreakpointInsn(GuestAddr pc) {
@@ -58,13 +63,7 @@ void BreakpointInsn(GuestAddr pc) {
   uint32_t code;
   memcpy(&code, addr, sizeof(code));
   TRACE("BRK arm64 instruction 0x%" PRIx32 " at %p -> SIGTRAP", code, addr);
-#ifdef __GLIBC__
-  pid_t pid = syscall(__NR_getpid);
-  pid_t tid = syscall(__NR_gettid);
-  syscall(SYS_tgkill, pid, tid, SIGTRAP);
-#else
-  raise(SIGTRAP);
-#endif
+  RaiseAtGuestPc(SIGTRAP, TRAP_BRKPT, pc);
 }
 
 }  // namespace berberis
