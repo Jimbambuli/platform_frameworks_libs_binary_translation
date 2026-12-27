@@ -8010,8 +8010,6 @@ void HeavyOptimizerFrontend::AdvSimdThreeSameLowering(const Decoder::AdvSimdThre
                                            : int64_t{0x3FF8000000000000LL};   // +1.5
     const int32_t k_sat_bits_s = is_frecps ? int32_t{0x40000000}              // +2.0
                                            : int32_t{0x3FC00000};             // +1.5
-    constexpr int64_t kQnanBitsD = int64_t{0x7FF8000000000000LL};
-    constexpr int32_t kQnanBitsS = int32_t{0x7FC00000};
     constexpr int64_t kTwoBitsD = int64_t{0x4000000000000000LL};
     constexpr int32_t kTwoBitsS = int32_t{0x40000000};
 
@@ -8035,6 +8033,11 @@ void HeavyOptimizerFrontend::AdvSimdThreeSameLowering(const Decoder::AdvSimdThre
     FpRegister xm = AllocTempSimdReg();
     builder_.GenGetSimd<16>(xn.machine_reg(), vn_off);
     builder_.GenGetSimd<16>(xm.machine_reg(), vm_off);
+
+    // FPRecipStepFused and FPRSqrtStepFused negate `a` first, so a NaN in it changes its sign.
+    FpRegister xsign =
+        broadcast(static_cast<int64_t>(uint64_t{1} << 63), static_cast<int32_t>(0x80000000));
+    builder_.Gen<x86_64::PxorXRegXReg>(xn.machine_reg(), xsign.machine_reg());
 
     // input_unord = cmpunord(a, b): all-ones per lane iff either input is NaN.
     FpRegister xiu = AllocTempSimdReg();
@@ -8063,13 +8066,13 @@ void HeavyOptimizerFrontend::AdvSimdThreeSameLowering(const Decoder::AdvSimdThre
     builder_.Gen<x86_64::MovdqaXRegXReg>(xspecial.machine_reg(), xiu.machine_reg());
     builder_.Gen<x86_64::PandnXRegXReg>(xspecial.machine_reg(), xmul.machine_reg());
 
-    // Normal path: K_fma - a*b in one rounding via VFNMADD231 (dst -= n*m).
+    // K_fma + (-a)*b in one rounding via VFMADD231; with a NaN operand it is that NaN, quiet.
     FpRegister xres = broadcast(k_fma_bits_d, k_fma_bits_s);
     if (is_double) {
-      builder_.Gen<x86_64::Vfnmadd231pdXRegXRegXReg>(
+      builder_.Gen<x86_64::Vfmadd231pdXRegXRegXReg>(
           xres.machine_reg(), xn.machine_reg(), xm.machine_reg());
     } else {
-      builder_.Gen<x86_64::Vfnmadd231psXRegXRegXReg>(
+      builder_.Gen<x86_64::Vfmadd231psXRegXRegXReg>(
           xres.machine_reg(), xn.machine_reg(), xm.machine_reg());
     }
 
@@ -8082,6 +8085,7 @@ void HeavyOptimizerFrontend::AdvSimdThreeSameLowering(const Decoder::AdvSimdThre
       } else {
         builder_.Gen<x86_64::DivpsXRegXReg>(xres.machine_reg(), xtwo.machine_reg());
       }
+      FpExitOnInfinity(xres, is_double, is_double ? 2 : args.q ? 4 : 2);
     }
 
     // select 1: special ? K_sat : fma_result.
@@ -8090,14 +8094,8 @@ void HeavyOptimizerFrontend::AdvSimdThreeSameLowering(const Decoder::AdvSimdThre
     builder_.Gen<x86_64::PandnXRegXReg>(xspecial.machine_reg(), xres.machine_reg());
     builder_.Gen<x86_64::PorXRegXReg>(xsat.machine_reg(), xspecial.machine_reg());
 
-    // select 2: input_unord ? qNaN : previous.
-    FpRegister xqnan = broadcast(kQnanBitsD, kQnanBitsS);
-    builder_.Gen<x86_64::PandXRegXReg>(xqnan.machine_reg(), xiu.machine_reg());
-    builder_.Gen<x86_64::PandnXRegXReg>(xiu.machine_reg(), xsat.machine_reg());
-    builder_.Gen<x86_64::PorXRegXReg>(xqnan.machine_reg(), xiu.machine_reg());
-
     // Q=0 (.2S) zeroes Vd[127:64] via SetVRegFull's D-form merge.
-    SetVRegFull(args.rd, xqnan, args.q);
+    SetVRegFull(args.rd, xsat, args.q);
     return;
   }
 
@@ -13282,6 +13280,9 @@ void HeavyOptimizerFrontend::AdvSimdScalarThreeSame(const Decoder::AdvSimdScalar
       UndefinedReturningVoid();
       return;
     }
+    if (args.opcode == ScOp::kFrecps || args.opcode == ScOp::kFrsqrts) {
+      FpNaNGuardSources({args.rn, args.rm}, args.size & 1, 1, true);
+    }
     const bool is_double = (args.size != 0);
     // Load Vn/Vm full into private temps; only lane 0 matters.
     FpRegister n = AllocTempSimdReg();
@@ -13342,13 +13343,17 @@ void HeavyOptimizerFrontend::AdvSimdScalarThreeSame(const Decoder::AdvSimdScalar
     const uint64_t k_fma_s = is_frecps ? 0x40000000ULL : 0x40400000ULL;
     const uint64_t k_sat_d = is_frecps ? 0x4000000000000000ULL : 0x3FF8000000000000ULL;
     const uint64_t k_sat_s = is_frecps ? 0x40000000ULL : 0x3FC00000ULL;
-    const uint64_t qnan_d = 0x7FF8000000000000ULL;
-    const uint64_t qnan_s = 0x7FC00000ULL;
     const uint64_t two_d = 0x4000000000000000ULL;
     const uint64_t two_s = 0x40000000ULL;
     FpRegister mul = AllocTempSimdReg();
     FpRegister iu = AllocTempSimdReg();
     FpRegister special = AllocTempSimdReg();
+    // FPRecipStepFused and FPRSqrtStepFused negate `a` first, so a NaN in it changes its sign.
+    if (is_double)
+      builder_.Gen<x86_64::MovqXRegReg>(mul.machine_reg(), GetImm(uint64_t{1} << 63));
+    else
+      builder_.Gen<x86_64::MovdXRegReg>(mul.machine_reg(), GetImm(uint64_t{0x80000000}));
+    builder_.Gen<x86_64::PxorXRegXReg>(n.machine_reg(), mul.machine_reg());
     // input_unord = cmpunord(a,b).
     builder_.Gen<x86_64::MovdqaXRegXReg>(iu.machine_reg(), n.machine_reg());
     if (is_double) builder_.Gen<x86_64::CmpunordpdXRegXReg>(iu.machine_reg(), m.machine_reg());
@@ -13362,13 +13367,15 @@ void HeavyOptimizerFrontend::AdvSimdScalarThreeSame(const Decoder::AdvSimdScalar
     // special = (NOT iu) AND mul_unord (preserve iu).
     builder_.Gen<x86_64::MovdqaXRegXReg>(special.machine_reg(), iu.machine_reg());
     builder_.Gen<x86_64::PandnXRegXReg>(special.machine_reg(), mul.machine_reg());
-    // fma = K_fma - a*b (into mul, reused).
+    // fma = K_fma + (-a)*b (into mul, reused); with a NaN operand it is that NaN, quiet.
     if (is_double) {
       builder_.Gen<x86_64::MovqXRegReg>(mul.machine_reg(), GetImm(k_fma_d));
-      builder_.Gen<x86_64::Vfnmadd231sdXRegXRegXReg>(mul.machine_reg(), n.machine_reg(), m.machine_reg());
+      builder_.Gen<x86_64::Vfmadd231sdXRegXRegXReg>(
+          mul.machine_reg(), n.machine_reg(), m.machine_reg());
     } else {
       builder_.Gen<x86_64::MovdXRegReg>(mul.machine_reg(), GetImm(k_fma_s));
-      builder_.Gen<x86_64::Vfnmadd231ssXRegXRegXReg>(mul.machine_reg(), n.machine_reg(), m.machine_reg());
+      builder_.Gen<x86_64::Vfmadd231ssXRegXRegXReg>(
+          mul.machine_reg(), n.machine_reg(), m.machine_reg());
     }
     if (!is_frecps) {
       // FRSQRTS: divide by 2 (exact). Reuse n as the +2.0 divisor.
@@ -13379,6 +13386,7 @@ void HeavyOptimizerFrontend::AdvSimdScalarThreeSame(const Decoder::AdvSimdScalar
         builder_.Gen<x86_64::MovdXRegReg>(n.machine_reg(), GetImm(two_s));
         builder_.Gen<x86_64::DivssXRegXReg>(mul.machine_reg(), n.machine_reg());
       }
+      FpExitOnInfinity(mul, is_double, 1);
     }
     // result_first = special ? K_sat : fma  (build K_sat in n).
     if (is_double) builder_.Gen<x86_64::MovqXRegReg>(n.machine_reg(), GetImm(k_sat_d));
@@ -13386,13 +13394,7 @@ void HeavyOptimizerFrontend::AdvSimdScalarThreeSame(const Decoder::AdvSimdScalar
     builder_.Gen<x86_64::PandXRegXReg>(n.machine_reg(), special.machine_reg());
     builder_.Gen<x86_64::PandnXRegXReg>(special.machine_reg(), mul.machine_reg());  // ~special & fma
     builder_.Gen<x86_64::PorXRegXReg>(n.machine_reg(), special.machine_reg());       // result_first
-    // result_final = iu ? qnan : result_first  (build qnan in m).
-    if (is_double) builder_.Gen<x86_64::MovqXRegReg>(m.machine_reg(), GetImm(qnan_d));
-    else           builder_.Gen<x86_64::MovdXRegReg>(m.machine_reg(), GetImm(qnan_s));
-    builder_.Gen<x86_64::PandXRegXReg>(m.machine_reg(), iu.machine_reg());
-    builder_.Gen<x86_64::PandnXRegXReg>(iu.machine_reg(), n.machine_reg());          // ~iu & result_first
-    builder_.Gen<x86_64::PorXRegXReg>(m.machine_reg(), iu.machine_reg());            // result_final
-    SetVRegScalar(args.rd, m, is_double);
+    SetVRegScalar(args.rd, n, is_double);
     return;
   }
 
@@ -16795,7 +16797,8 @@ Register HeavyOptimizerFrontend::TestNaNMask(SimdReg nan_mask, int bytes) {
 
 void HeavyOptimizerFrontend::FpNaNGuardSources(std::initializer_list<uint8_t> srcs,
                                                bool is_double,
-                                               int lanes) {
+                                               int lanes,
+                                               bool all) {
   if (!success()) {
     return;
   }
@@ -16809,10 +16812,46 @@ void HeavyOptimizerFrontend::FpNaNGuardSources(std::initializer_list<uint8_t> sr
     } else {
       builder_.Gen<x86_64::CmpunordpsXRegXReg>(x.machine_reg(), x.machine_reg());
     }
-    if (!first) builder_.Gen<x86_64::PorXRegXReg>(any.machine_reg(), x.machine_reg());
+    if (!first && all) builder_.Gen<x86_64::PandXRegXReg>(any.machine_reg(), x.machine_reg());
+    if (!first && !all) builder_.Gen<x86_64::PorXRegXReg>(any.machine_reg(), x.machine_reg());
     first = false;
   }
   Register flags = TestNaNMask(any, lanes * (is_double ? 8 : 4));
+  auto* ir = builder_.ir();
+  auto* cur_bb = builder_.bb();
+  MachineBasicBlock* exit_bb = ir->NewBasicBlock();
+  MachineBasicBlock* cont_bb = ir->NewBasicBlock();
+  ir->AddEdge(cur_bb, exit_bb);
+  ir->AddEdge(cur_bb, cont_bb);
+  builder_.Gen<PseudoCondBranch>(x86_64::Assembler::Condition::kNotZero, exit_bb, cont_bb, flags);
+  builder_.StartBasicBlock(exit_bb);
+  builder_.Gen<PseudoJump>(GetInsnAddr(), PseudoJump::Kind::kInterpret);
+  builder_.StartBasicBlock(cont_bb);
+}
+
+// Before rd is written: leaves the region to the interpreter if a lane of `x` is infinite (see
+// lite's).
+void HeavyOptimizerFrontend::FpExitOnInfinity(FpRegister x, bool is_double, int lanes) {
+  if (!success()) {
+    return;
+  }
+  FpRegister value = AllocTempSimdReg();
+  builder_.Gen<x86_64::MovdqaXRegXReg>(value.machine_reg(), x.machine_reg());
+  FpRegister inf = AllocOnesSimdReg();
+  if (is_double) {
+    builder_.Gen<x86_64::PsllqXRegImm>(value.machine_reg(), int8_t{1});
+    builder_.Gen<x86_64::PsllqXRegImm>(inf.machine_reg(), int8_t{53});
+  } else {
+    builder_.Gen<x86_64::PslldXRegImm>(value.machine_reg(), int8_t{1});
+    builder_.Gen<x86_64::PslldXRegImm>(inf.machine_reg(), int8_t{24});
+  }
+  builder_.Gen<x86_64::PcmpeqdXRegXReg>(value.machine_reg(), inf.machine_reg());
+  if (is_double) {  // the high half of a lane decides
+    builder_.Gen<x86_64::PsradXRegImm>(value.machine_reg(), int8_t{31});
+    builder_.Gen<x86_64::PshufdXRegXRegImm>(
+        value.machine_reg(), value.machine_reg(), static_cast<int8_t>(0b11'11'01'01));
+  }
+  Register flags = TestNaNMask(value, lanes * (is_double ? 8 : 4));
   auto* ir = builder_.ir();
   auto* cur_bb = builder_.bb();
   MachineBasicBlock* exit_bb = ir->NewBasicBlock();
@@ -16895,9 +16934,11 @@ void HeavyOptimizerFrontend::AdvSimdThreeSame(const Decoder::AdvSimdThreeSameArg
   const bool min_max = op == O::kFmaxV || op == O::kFminV || op == O::kFmaxnmV ||
                        op == O::kFminnmV || op == O::kFmaxpV || op == O::kFminpV ||
                        op == O::kFmaxnmpV || op == O::kFminnmpV;
-  if (args.is_fp16 || (!min_max && op != O::kFdivV)) return AdvSimdThreeSameLowering(args);
+  const bool step = op == O::kFrecpsV || op == O::kFrsqrtsV;
+  if (args.is_fp16 || (!min_max && !step && op != O::kFdivV)) return AdvSimdThreeSameLowering(args);
   const bool is_double = args.size & 1;
   if (min_max) FpNaNGuardSources({args.rn, args.rm}, is_double, FpLanes(args.q, is_double));
+  if (step) FpNaNGuardSources({args.rn, args.rm}, is_double, FpLanes(args.q, is_double), true);
   AdvSimdThreeSameLowering(args);
   if (op == O::kFdivV) FpNaNGuardResult(args.rd, is_double);
 }

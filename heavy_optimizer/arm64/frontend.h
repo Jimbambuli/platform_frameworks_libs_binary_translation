@@ -1070,10 +1070,15 @@ class HeavyOptimizerFrontend {
   void ExitGeneratedCode(GuestAddr target);
 
   // NaN guards: FMAX/FMIN-family instructions with a NaN source leave the region for the
-  // interpreter (PseudoJump kind kInterpret); arithmetic results holding x86's negative default NaN get
-  // Arm's positive one. Mirrors lite's FpNaNGuardSources/FpNaNGuardResult, which say more.
-  void FpNaNGuardSources(std::initializer_list<uint8_t> srcs, bool is_double, int lanes);
+  // interpreter (PseudoJump kind kInterpret); arithmetic results holding x86's negative default NaN
+  // get Arm's positive one. Mirrors lite's FpNaNGuardSources/FpNaNGuardResult, which say more. all:
+  // only a lane where every source is a NaN leaves the region.
+  void FpNaNGuardSources(std::initializer_list<uint8_t> srcs,
+                         bool is_double,
+                         int lanes,
+                         bool all = false);
   void FpNaNGuardResult(uint8_t rd, bool is_double);
+  void FpExitOnInfinity(FpRegister x, bool is_double, int lanes);
   // Flags of a test that is non-zero when one of the low `bytes` bytes of nan_mask is set.
   Register TestNaNMask(SimdReg nan_mask, int bytes);
   void ExitRegionIndirect(Register target);

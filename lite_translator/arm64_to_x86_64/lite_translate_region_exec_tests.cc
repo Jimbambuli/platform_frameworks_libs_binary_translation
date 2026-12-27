@@ -11118,7 +11118,7 @@ TEST_F(Arm64LiteTranslateRegionTest, FrecpsScalarDNegInfTimesZero) {
   EXPECT_FALSE(std::signbit(result));
 }
 
-// FRECPS NaN input (S): default qNaN, not the input NaN payload.
+// FRECPS NaN input (S): FPRecipStepFused negates the first operand, then passes its NaN on.
 TEST_F(Arm64LiteTranslateRegionTest, FrecpsScalarSNaNInput) {
   StoreScalarToV<float>(state_.cpu, 1, std::nanf(""));
   StoreScalarToV<float>(state_.cpu, 2, 1.0f);
@@ -11127,10 +11127,9 @@ TEST_F(Arm64LiteTranslateRegionTest, FrecpsScalarSNaNInput) {
   float result;
   std::memcpy(&result, &state_.cpu.v[0], sizeof(float));
   EXPECT_TRUE(std::isnan(result));
-  // Default qNaN: positive, exponent all ones, MSB of mantissa set.
   uint32_t bits;
   std::memcpy(&bits, &result, sizeof(bits));
-  EXPECT_EQ(bits & 0xFFC00000u, 0x7FC00000u);  // sign=0, exp=0xFF, frac MSB=1
+  EXPECT_EQ(bits, 0xFFC00000u);
 }
 
 // FRECPS zero * finite: ordinary FMA returns +K_fma. fma(-0, 5, 2) = 2.
@@ -12046,8 +12045,7 @@ TEST_F(Arm64LiteTranslateRegionTest, FrecpsScalarHNaNInput) {
   static const uint32_t code[] = {FrecpsScalarH(0, 1, 2)};
   EXPECT_TRUE(Run(code, ToGuestAddr(code) + sizeof(code)));
   uint16_t result = reinterpret_cast<const uint16_t*>(&state_.cpu.v[0])[0];
-  // Default qNaN: sign=0, exp all ones, MSB of frac set.
-  EXPECT_EQ(result & 0xFE00u, 0x7E00u);  // sign=0, exp=0x1F, frac MSB=1
+  EXPECT_EQ(result, 0xFE00u);  // the operand, negated
 }
 
 // FRECPS Hd: zero * finite -> FMA(-0, 5, 2) = +2.0 (ordinary FMA, not
@@ -12141,7 +12139,7 @@ TEST_F(Arm64LiteTranslateRegionTest, FrsqrtsScalarHNaNInput) {
   static const uint32_t code[] = {FrsqrtsScalarH(0, 1, 2)};
   EXPECT_TRUE(Run(code, ToGuestAddr(code) + sizeof(code)));
   uint16_t result = reinterpret_cast<const uint16_t*>(&state_.cpu.v[0])[0];
-  EXPECT_EQ(result & 0xFE00u, 0x7E00u);
+  EXPECT_EQ(result & 0xFE00u, 0xFE00u);
 }
 
 // FRSQRTS Hd: zero * finite -> ordinary FMA, NOT saturation.
@@ -16021,7 +16019,7 @@ TEST_F(Arm64LiteTranslateRegionTest, FrecpsVec4HZeroTimesInfSaturation) {
 }
 
 // FRECPS .4H — NaN input yields default qNaN, not the saturation constant.
-TEST_F(Arm64LiteTranslateRegionTest, FrecpsVec4HNaNInputDefaultsToQnan) {
+TEST_F(Arm64LiteTranslateRegionTest, FrecpsVec4HNaNInputPassedOnNegated) {
   const uint16_t n_lanes[8] = {kHalf_qNaN, kHalf_pos0,    kHalf_1_0, kHalf_1_0, 0, 0, 0, 0};
   const uint16_t m_lanes[8] = {kHalf_1_0,  kHalf_pos_inf, kHalf_1_0, kHalf_qNaN, 0, 0, 0, 0};
   uint16_t d_init[8] = {0xAAAA, 0xAAAA, 0xAAAA, 0xAAAA, 0, 0, 0, 0};
@@ -16032,8 +16030,8 @@ TEST_F(Arm64LiteTranslateRegionTest, FrecpsVec4HNaNInputDefaultsToQnan) {
   EXPECT_TRUE(Run(code, ToGuestAddr(code) + sizeof(code)));
   uint16_t r[8];
   LoadVec8H(state_.cpu, 0, r);
-  // Lane 0/3: NaN input -> qNaN.
-  EXPECT_EQ(r[0], kHalf_qNaN);
+  // Lane 0: the NaN of the first operand, negated; lane 3: that of the second.
+  EXPECT_EQ(r[0], kHalf_qNaN | 0x8000);
   EXPECT_EQ(r[3], kHalf_qNaN);
   // Lane 1: (+0, +inf) cross -> +2.0.
   EXPECT_EQ(r[1], kHalf_2_0);

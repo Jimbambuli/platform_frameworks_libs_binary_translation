@@ -379,7 +379,8 @@ void LiteTranslator::EmitRecoveryExits() {
 
 void LiteTranslator::FpNaNGuardSources(std::initializer_list<uint8_t> srcs,
                                        bool is_double,
-                                       int lanes) {
+                                       int lanes,
+                                       bool all) {
   SimdRegister any = AllocTempSimdReg();
   SimdRegister x = AllocTempSimdReg();
   Register mask = AllocTempReg();
@@ -393,7 +394,8 @@ void LiteTranslator::FpNaNGuardSources(std::initializer_list<uint8_t> srcs,
     } else {
       as_.Cmpunordps(dst, dst);
     }
-    if (!first) as_.Por(any, x);
+    if (!first && all) as_.Pand(any, x);
+    if (!first && !all) as_.Por(any, x);
     first = false;
   }
   if (is_double) {
@@ -407,6 +409,34 @@ void LiteTranslator::FpNaNGuardSources(std::initializer_list<uint8_t> srcs,
   recovery_exits_.push_back(
       {exit, GetInsnAddr(), CaptureModifiedRegs(), fp_dirty_, /*interpret=*/true});
   FreeTempRegs();
+}
+
+void LiteTranslator::FpExitOnInfinity(SimdRegister x,
+                                      SimdRegister t1,
+                                      SimdRegister t2,
+                                      bool is_double,
+                                      int lanes) {
+  Register mask = AllocTempReg();
+  if (!success()) return;
+  // Integer compares, which raise no flag; the sign is shifted out.
+  as_.Movdqa(t1, x);
+  as_.Pcmpeqd(t2, t2);
+  if (is_double) {
+    as_.Psllq(t1, int8_t{1});
+    as_.Psllq(t2, int8_t{53});
+    as_.Pcmpeqd(t1, t2);
+    as_.Movmskpd(mask, t1);
+  } else {
+    as_.Pslld(t1, int8_t{1});
+    as_.Pslld(t2, int8_t{24});
+    as_.Pcmpeqd(t1, t2);
+    as_.Movmskps(mask, t1);
+  }
+  as_.Testl(mask, (1 << lanes) - 1);
+  Assembler::Label* exit = as_.MakeLabel();
+  as_.Jcc(Assembler::Condition::kNotZero, *exit);
+  recovery_exits_.push_back(
+      {exit, GetInsnAddr(), CaptureModifiedRegs(), fp_dirty_, /*interpret=*/true});
 }
 
 void LiteTranslator::FpNaNGuardResult(uint8_t rd, bool is_double) {
