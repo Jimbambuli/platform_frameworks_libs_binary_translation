@@ -101,6 +101,18 @@
       "custom_reason": "statfs64 size mismatch"
     }
   },
+  "__NR_getcwd": {
+    "custom_reason": "the path as the host's libc reports it"
+  },
+  "__NR_getegid": {
+    "custom_reason": "the id as the host's libc reports it"
+  },
+  "__NR_geteuid": {
+    "custom_reason": "the id as the host's libc reports it"
+  },
+  "__NR_getgid": {
+    "custom_reason": "the id as the host's libc reports it"
+  },
   "__NR_getpeername": {
     "x86": {
       "custom_reason": "socketcall",
@@ -118,6 +130,9 @@
       "custom_reason": "socketcall",
       "socketcall": "15"
     }
+  },
+  "__NR_getuid": {
+    "custom_reason": "the id as the host's libc reports it"
   },
   "__NR_ioctl": {
     "custom_reason": "custom syscall"

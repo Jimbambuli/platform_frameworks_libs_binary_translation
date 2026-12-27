@@ -162,15 +162,15 @@ long RunGuestSyscallImpl(long guest_nr,
     case 168:  // __NR_getcpu
       return syscall(168, arg_1, arg_2, arg_3);
     case 17:  // __NR_getcwd
-      return syscall(17, arg_1, arg_2);
+      return RunGuestSyscall___NR_getcwd(arg_1, arg_2);
     case 61:  // __NR_getdents64
       return syscall(61, arg_1, arg_2, arg_3);
     case 177:  // __NR_getegid
-      return syscall(177);
+      return RunGuestSyscall___NR_getegid();
     case 175:  // __NR_geteuid
-      return syscall(175);
+      return RunGuestSyscall___NR_geteuid();
     case 176:  // __NR_getgid
-      return syscall(176);
+      return RunGuestSyscall___NR_getgid();
     case 158:  // __NR_getgroups
       return syscall(158, arg_1, arg_2);
     case 102:  // __NR_getitimer
@@ -206,7 +206,7 @@ long RunGuestSyscallImpl(long guest_nr,
     case 169:  // __NR_gettimeofday
       return syscall(169, arg_1, arg_2);
     case 174:  // __NR_getuid
-      return syscall(174);
+      return RunGuestSyscall___NR_getuid();
     case 8:  // __NR_getxattr
       return syscall(8, arg_1, arg_2, arg_3, arg_4);
     case 105:  // __NR_init_module

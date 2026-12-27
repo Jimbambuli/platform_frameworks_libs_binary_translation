@@ -23,6 +23,9 @@
 #include <unistd.h>
 
 #include <cerrno>
+// region digitalis
+#include <cstring>
+// endregion
 
 // region digitalis
 #if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64) && defined(__ANDROID__)
@@ -182,6 +185,39 @@ inline long RunGuestSyscall___NR_execve(long arg_1, long arg_2, long arg_3) {
                                           bit_cast<char* const*>(arg_2),    // argv
                                           bit_cast<char* const*>(arg_3)));  // envp
 }
+
+// region digitalis
+// The working directory as the host's libc reports it, returned as the system call does: with its
+// length, and no buffer allocated for a null one.
+inline long RunGuestSyscall___NR_getcwd(long arg_1, long arg_2) {
+  char* buf = bit_cast<char*>(arg_1);
+  if (buf == nullptr) {
+    errno = EFAULT;
+    return -1;
+  }
+  if (getcwd(buf, bit_cast<size_t>(arg_2)) == nullptr) {
+    return -1;
+  }
+  return static_cast<long>(strlen(buf) + 1);
+}
+
+// The ids as the host's libc reports them, which may differ from the system calls'.
+inline long RunGuestSyscall___NR_getegid() {
+  return static_cast<long>(getegid());
+}
+
+inline long RunGuestSyscall___NR_geteuid() {
+  return static_cast<long>(geteuid());
+}
+
+inline long RunGuestSyscall___NR_getgid() {
+  return static_cast<long>(getgid());
+}
+
+inline long RunGuestSyscall___NR_getuid() {
+  return static_cast<long>(getuid());
+}
+// endregion
 
 inline long RunGuestSyscall___NR_faccessat(long arg_1, long arg_2, long arg_3) {
   // TODO(b/128614662): translate!
