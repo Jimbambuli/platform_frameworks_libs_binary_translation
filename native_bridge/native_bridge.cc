@@ -38,15 +38,8 @@
 
 #include <cstring>
 
-// arm64-guest-only prebuilt-app support (in-APK guest-lib extract fallback +
-// Qt plugin-path injection) lives in a dedicated arm64-only translation unit
-// (arm64/digitalis_app_support.cc) so its libziparchive dependency and code
-// never enter the riscv64 native bridge. fdsan demotion below is likewise
-// arm64-only.
 #if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
 #include <android/fdsan.h>
-
-#include "arm64/digitalis_app_support.h"
 #endif
 // endregion
 
@@ -189,30 +182,6 @@ void* NdktNativeBridge::LoadLibrary(const char* libpath,
 
   // region digitalis
   g_guest_load_error.Clear();
-
-  // In-APK path fast path: when libpath is "<apk>!/<entry>" (Qt 6 apps that
-  // ship native libs inside base.apk), the guest linker's own load of that
-  // path is known to either fail fast (sister Qt 6 libs) or hang for >30 s
-  // (observed with libQt6Widgets in VulkanCapsViewer 4.11 — first-launch
-  // extraction inside the guest linker). Either way, the eventual successful
-  // load is via our host-side ExtractInApkLibToCache + cache-path reload.
-  // Skip the broken guest-linker `!/` attempt entirely and extract first.
-  // This also turns the previously-hanging Widgets case into a one-time
-  // host-side ZIP extract + a normal cache-path dlopen.
-#if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
-  if (libpath != nullptr && strstr(libpath, "!/") != nullptr) {
-    std::string extracted = berberis::ExtractInApkLibToCache(libpath);
-    if (!extracted.empty()) {
-      void* cached = LoadGuestLibrary(extracted.c_str(), flags, ns);
-      if (cached != nullptr) {
-        return cached;
-      }
-      const char* cache_err = g_guest_load_error.Save(guest_loader_->DlError());
-      DIGITALIS_LOG("LoadGuestLibrary for extracted %s failed: %s",
-                    extracted.c_str(), cache_err ? cache_err : "(no error)");
-    }
-  }
-#endif  // defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
   // endregion
 
   void* handle = LoadGuestLibrary(libpath, flags, ns);
@@ -484,13 +453,6 @@ bool NdktNativeBridge::FinalizeInit() {
   auto addr = DlSym(libc, "__progname");
   CHECK_NE(addr, berberis::kNullGuestAddr);
   memcpy(berberis::ToHostAddr<char*>(addr), &__progname, sizeof(__progname));
-
-  // region digitalis
-#if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
-  berberis::DigitalisInjectQtPluginPath(
-      libc, [this](void* handle, const char* name) { return DlSym(handle, name); });
-#endif  // defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
-  // endregion
 
   // Now, when guest libc and proxy-libc are loaded,
   // remember mappings which guest code must not tamper with.
