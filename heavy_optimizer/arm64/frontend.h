@@ -183,7 +183,7 @@ class HeavyOptimizerFrontend {
   void Undefined(BailReason reason = BailReason::kUnimplemented);
   void Nop() {}
 
-  // DMB/DSB full barrier: lowers to MFENCE (x86 TSO lacks StoreLoad ordering).
+  // DMB/DSB full barrier: a locked instruction (x86 TSO lacks StoreLoad ordering).
   // The store-only/load-only barrier variants are NOPed in the decoder.
   void DataMemoryBarrier();
 

@@ -2418,8 +2418,8 @@ class Decoder {
         // x86_64 TSO provides StoreStore, LoadLoad and LoadStore ordering for
         // free, but NOT StoreLoad. A full DMB/DSB (CRm option type 0b11=full or
         // 0b00=reserved-treated-as-full: SY/ISH/NSH/OSH) is a FULL barrier that
-        // DOES order a prior store before a later load, so it must lower to an
-        // MFENCE — NOP-ing it drops StoreLoad ordering and breaks sequentially
+        // DOES order a prior store before a later load, so it must lower to a
+        // full fence — NOP-ing it drops StoreLoad ordering and breaks sequentially
         // consistent guest code (flaky lock-free / seqlock corruption). The
         // store-only (CRm type 0b10, *ST) and load-only (0b01, *LD) variants
         // need only orderings x86 already gives, so they stay NOPs.

@@ -1380,9 +1380,17 @@
   void Nop() {}
 
   // DMB/DSB full barrier: x86 TSO lacks StoreLoad ordering, so a full guest
-  // barrier must lower to MFENCE (the store-only/load-only variants are NOPed
-  // upstream in the decoder).
-  void DataMemoryBarrier() { as_.Mfence(); }
+  // barrier must lower to a full host barrier (the store-only/load-only variants
+  // are NOPed in the decoder). A locked instruction orders memory as MFENCE does
+  // and costs a fraction of it. It adds 0 to a field only this thread uses.
+  void DataMemoryBarrier() {
+    Register zero = AllocTempReg();
+    if (!success()) return;
+    as_.Xorl(zero, zero);
+    as_.LockXaddl({.base = Assembler::rbp,
+                   .disp = static_cast<int32_t>(offsetof(ThreadState, cpu.reservation_address))},
+                  zero);
+  }
 
   // IC IVAU, Xt — invalidate the translation cache for self-modified code. The
   // address is only known at run time, so end the region here and let the
