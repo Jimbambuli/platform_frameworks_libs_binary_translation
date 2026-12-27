@@ -88,6 +88,8 @@ TEST(GuestLoaderArchArm64Test, PopulatesArgvEnvpAndAuxvWithAtPhentAndHwcapCpuid)
   EXPECT_EQ(auxv[AT_EGID], getegid());
   ASSERT_TRUE(auxv.count(AT_EXECFN));
   EXPECT_STREQ(reinterpret_cast<const char*>(auxv[AT_EXECFN]), "/system/bin/test_app");
+  ASSERT_TRUE(auxv.count(AT_PLATFORM));
+  EXPECT_STREQ(reinterpret_cast<const char*>(auxv[AT_PLATFORM]), "aarch64");
 
   constexpr uint64_t kExpectedHwcap = (1UL << 0) |   // HWCAP_FP
                                       (1UL << 1) |   // HWCAP_ASIMD

@@ -53,6 +53,17 @@ int PrctlForGuest(int option,
     }
   }
 
+  // region digitalis
+#if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
+  // x86 has no such options. The tagged address ABI stays off: arm64 says so (0), lets it be turned
+  // off, and refuses to turn it on (EINVAL, as with abi.tagged_addr_disabled).
+  if ((option == PR_GET_TAGGED_ADDR_CTRL || option == PR_SET_TAGGED_ADDR_CTRL) &&
+      (arg2 | arg3 | arg4 | arg5) == 0) {
+    return 0;
+  }
+#endif
+  // endregion
+
   return prctl(option, arg2, arg3, arg4, arg5);
 }
 
