@@ -52,7 +52,13 @@ GuestAddr InitKernelArgs(GuestAddr guest_sp,
       (1UL << 6) |   // HWCAP_SHA2
       (1UL << 7) |   // HWCAP_CRC32
       (1UL << 8) |   // HWCAP_ATOMICS (LSE)
-      (1UL << 11);   // HWCAP_CPUID: MRS of the ID registers is emulated
+      (1UL << 11) |  // HWCAP_CPUID: MRS of the ID registers is emulated
+      (1UL << 12) |  // HWCAP_ASIMDRDM
+      (1UL << 15) |  // HWCAP_LRCPC
+      (1UL << 16) |  // HWCAP_DCPOP
+      (1UL << 20);   // HWCAP_ASIMDDP
+  // Not FPHP and ASIMDHP: half-precision arithmetic runs, but not yet with Arm's NaNs and
+  // estimates.
 
   // Bionic linker_main passes AT_EXECFN's string to __libc_shared_globals's
   // init_progname; the riscv64 path also doesn't set it, but providing the

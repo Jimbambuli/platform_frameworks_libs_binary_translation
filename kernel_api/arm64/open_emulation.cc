@@ -115,10 +115,8 @@ std::string FormatGuestCpuinfo(int num_cpus) {
     num_cpus = 1;
   }
   // One block per online CPU, in the ARM64 /proc/cpuinfo field layout the
-  // guest cpuinfo library parses. The feature list is the ARM64 ISA surface
-  // Digitalis translates (matches the HWCAPs the guest sees: LSE 'atomics',
-  // FP16 'fphp'/'asimdhp', RDM 'asimdrdm', LRCPC 'lrcpc', DC CVAP 'dcpop',
-  // dotprod 'asimddp', AES/PMULL/SHA1/SHA2/CRC32). The implementer/part/variant
+  // guest cpuinfo library parses. The feature list names the bits of AT_HWCAP
+  // (guest_loader_arch.cc), as the kernel's does. The implementer/part/variant
   // describe a generic ARMv8 core (0x41 = 'ARM', 0xd05 = Cortex-A55); only the
   // CPU count is taken from the real device, so a guest sees the emulator's
   // actual online core count rather than a hard-coded value.
@@ -126,11 +124,12 @@ std::string FormatGuestCpuinfo(int num_cpus) {
   out.reserve(static_cast<size_t>(num_cpus) * 256);
   for (int i = 0; i < num_cpus; ++i) {
     char block[512];
-    int n = snprintf(block, sizeof(block),
+    int n = snprintf(block,
+                     sizeof(block),
                      "processor\t: %d\n"
                      "BogoMIPS\t: 38.40\n"
-                     "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 "
-                     "atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp\n"
+                     "Features\t: fp asimd aes pmull sha1 sha2 crc32 "
+                     "atomics cpuid asimdrdm lrcpc dcpop asimddp\n"
                      "CPU implementer\t: 0x41\n"
                      "CPU architecture: 8\n"
                      "CPU variant\t: 0x1\n"

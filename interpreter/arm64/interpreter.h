@@ -567,11 +567,11 @@ class Interpreter {
         // DZP=1 (DC ZVA prohibited), BS=4 (log2 of 64-byte block)
         return 0x10ULL;  // DZP=1: DC ZVA not available
       case Decoder::SystemReg::kMidrEl1:
-        // MIDR_EL1: Main ID Register. Cortex-A53 r0p4 layout.
+        // MIDR_EL1: Main ID Register, the core /proc/cpuinfo names (FormatGuestCpuinfo).
         //   Implementer 0x41 ('A' = ARM Ltd)
-        //   Variant 0x0, Architecture 0xF (defined by ID_AA64*_EL1)
-        //   PartNum 0xD03 (Cortex-A53), Revision 0x4
-        return 0x410FD034ULL;
+        //   Variant 0x1, Architecture 0xF (defined by ID_AA64*_EL1)
+        //   PartNum 0xD05 (Cortex-A55), Revision 0x0
+        return 0x411FD050ULL;
       case Decoder::SystemReg::kRndr:
       case Decoder::SystemReg::kRndrrs: {
         // RNDR / RNDRRS (FEAT_RNG): return a 64-bit random value and report
@@ -639,10 +639,14 @@ class Interpreter {
       case 4 << 3 | 0:  // ID_AA64PFR0_EL1: FP, AdvSIMD implemented (0); EL1, EL0 AArch64
         *value = 0x11;
         break;
-      case 6 << 3 | 0:  // ID_AA64ISAR0_EL1: Atomics 2, CRC32 1, SHA2 1, SHA1 1, AES 2 (PMULL)
-        *value = 0x211120;
+      case 6 << 3 |
+          0:  // ID_AA64ISAR0_EL1: DP 1, RDM 1, Atomics 2, CRC32 1, SHA2 1, SHA1 1, AES 2 (PMULL)
+        *value = 0x100010211120;
         break;
-      default:  // ID_AA64ISAR1_EL1, ID_AA64PFR1_EL1, ...: no visible feature advertised
+      case 6 << 3 | 1:  // ID_AA64ISAR1_EL1: LRCPC 1, DPB 1
+        *value = 0x100001;
+        break;
+      default:  // ID_AA64PFR1_EL1, ...: no visible feature advertised
         *value = 0;
         break;
     }
