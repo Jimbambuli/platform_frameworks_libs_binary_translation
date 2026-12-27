@@ -106,11 +106,25 @@ class GuestContext {
   // The address of a memory access the kernel refused (sigcontext's fault_address).
   void SetFaultAddress(uint64_t address) { ctx_.uc_mcontext.fault_address = address; }
 
+  // Appends the esr_context record that Linux adds for a memory fault: an instruction or data abort
+  // from EL0, whether it was a write, and a permission or translation fault (level 3).
+  void SetEsr(bool is_fetch, bool is_write, bool is_permission) {
+    struct {
+      Guest_aarch64_ctx head;
+      uint64_t esr;
+    } record = {{ESR_MAGIC, 16}, 0};
+    record.esr = (uint64_t{is_fetch ? 0x20u : 0x24u} << 26) | (uint64_t{1} << 25) |
+                 (!is_fetch && is_write ? 1u << 6 : 0u) | (is_permission ? 0x0fu : 0x07u);
+    static_assert(sizeof(record) == 16);
+    memcpy(ctx_.uc_mcontext.__reserved + sizeof(Guest_fpsimd_context), &record, sizeof(record));
+  }
+
   void* ptr() { return &ctx_; }
   size_t size() const { return sizeof(ctx_); }
 
  private:
   static constexpr uint32_t FPSIMD_MAGIC = 0x46508001;
+  static constexpr uint32_t ESR_MAGIC = 0x45535201;
 
   // See bionic/libc/kernel/uapi/asm-arm64/asm/sigcontext.h
   struct Guest_sigcontext {

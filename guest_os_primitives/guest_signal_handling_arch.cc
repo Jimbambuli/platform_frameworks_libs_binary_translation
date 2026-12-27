@@ -61,6 +61,12 @@ void ProcessGuestSignal(GuestThread* thread, const Guest_sigaction* sa, Guest_si
 #if defined(NATIVE_BRIDGE_GUEST_ARCH_ARM64)
   if (info->si_signo == SIGSEGV || info->si_signo == SIGBUS) {
     ctx.SetFaultAddress(reinterpret_cast<uintptr_t>(info->si_addr));
+    // Sent by the kernel or by berberis_HandleNoExec, whose address is the pc.
+    if (info->si_code > 0) {
+      ctx.SetEsr(ToGuestAddr(info->si_addr) == GetInsnAddr(state->cpu),
+                 thread->last_fault_is_write(),
+                 info->si_signo == SIGSEGV && info->si_code == SEGV_ACCERR);
+    }
   }
 #endif
   // endregion

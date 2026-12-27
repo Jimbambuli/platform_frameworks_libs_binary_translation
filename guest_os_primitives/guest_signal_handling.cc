@@ -180,6 +180,13 @@ void HandleHostSignal(int sig, siginfo_t* info, void* context) {
   // and for this signal now. While running the handlers, enable nested signals
   // to be pending.
   bool prev_pending_signals_enabled = thread->TestAndEnablePendingSignals();
+  // region digitalis
+#if defined(__x86_64__)
+  if (sig == SIGSEGV || sig == SIGBUS) {
+    thread->set_last_fault_is_write(ucontext->uc_mcontext.gregs[REG_ERR] & 2);
+  }
+#endif
+  // endregion
   thread->SetSignalFromHost(*info);
   if (!prev_pending_signals_enabled) {
     CHECK_EQ(GetResidence(*thread->state()), kOutsideGeneratedCode);

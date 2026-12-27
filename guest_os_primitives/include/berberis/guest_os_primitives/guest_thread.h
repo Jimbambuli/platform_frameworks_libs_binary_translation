@@ -125,6 +125,11 @@ class GuestThread {
   // Use to unshare signal handlers for CLONE_VM without CLONE_SIGHAND.
   void CloneSignalActionsTableFrom(GuestSignalActionsTable* from_table);
 
+  // region digitalis
+  [[nodiscard]] bool last_fault_is_write() const { return last_fault_is_write_; }
+  void set_last_fault_is_write(bool value) { last_fault_is_write_ = value; }
+  // endregion
+
  private:
   GuestThread() = default;
   static GuestThread* Create();
@@ -164,6 +169,10 @@ class GuestThread {
   ThreadState* state_ = nullptr;
 
   SignalQueue pending_signals_;
+  // region digitalis
+  // Whether the access of the last synchronous SIGSEGV or SIGBUS was a write.
+  bool last_fault_is_write_ = false;
+  // endregion
   // When created with CreateClone guest threads either share or fork signal handlers
   // from the parent. We implement this using shared_ptr semantics.
   // When created with CreatePthread guest threads use the default global handlers,
