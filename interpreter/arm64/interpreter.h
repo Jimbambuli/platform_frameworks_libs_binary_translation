@@ -8388,14 +8388,14 @@ class Interpreter {
           case Decoder::AdvSimdVecXIdxOpcode::kFmla: {
             double dst;
             memcpy(&dst, reinterpret_cast<uint8_t*>(&result) + i * 8, 8);
-            double r = std::fma(src, indexed, dst);  // FUSED (single rounding)
+            double r = FpMulAdd(dst, src, indexed);
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 8, &r, 8);
             break;
           }
           case Decoder::AdvSimdVecXIdxOpcode::kFmls: {
             double dst;
             memcpy(&dst, reinterpret_cast<uint8_t*>(&result) + i * 8, 8);
-            double r = std::fma(-src, indexed, dst);  // FUSED
+            double r = FpMulAdd(dst, FpFlipSign(src), indexed);
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 8, &r, 8);
             break;
           }
@@ -9613,7 +9613,27 @@ class Interpreter {
       return SpecialFmaSingle(op1, op2, addend);
 #endif
     }
+#if defined(__x86_64__)
+    F r = addend;
+    if (host_platform::kHasFMA) {  // bionic's fma has neither the rounding mode nor the flags
+      asm("vfmadd231sd %2, %1, %0" : "+x"(r) : "x"(op1), "x"(op2));
+      // Arm looks for underflow before rounding, the host after it: they differ for a result
+      // rounded up to the smallest normal number.
+      if (std::fabs(r) == std::numeric_limits<F>::min() && (_mm_getcsr() & 0x20)) {
+        const uint32_t mxcsr = _mm_getcsr();
+        _mm_setcsr(mxcsr | 0x6000);  // toward zero
+        double cut = addend;
+        asm volatile("vfmadd231sd %2, %1, %0" : "+x"(cut) : "x"(op1), "x"(op2));
+        _mm_setcsr(mxcsr);
+        if (std::fabs(cut) < std::numeric_limits<F>::min())
+          state_->cpu.emulated_fpsr |= 1u << 3;  // UFC
+      }
+    } else {
+      r = std::fma(op1, op2, addend);
+    }
+#else
     F r = std::fma(op1, op2, addend);
+#endif
     if (r == r) return r;
     bool inf_times_zero = (std::isinf(op1) && op2 == F{0}) || (op1 == F{0} && std::isinf(op2));
     if (FpIsQuietNaN(addend) && inf_times_zero && op1 == op1 && op2 == op2) {
