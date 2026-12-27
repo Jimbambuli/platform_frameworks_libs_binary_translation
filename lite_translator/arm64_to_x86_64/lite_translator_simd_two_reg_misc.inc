@@ -378,7 +378,7 @@
           // FP32 -> FP16 narrow (4 lanes) via F16C, round-to-nearest-even
           // (imm8=0). Result in low 64, upper zeroed.
           if (!host_platform::kHasF16C) { success_ = false; return; }
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
         } else {
           success_ = false;
           return;
@@ -1349,7 +1349,7 @@
             as_.Movq(xlo, {.base = Assembler::rbp, .disp = vn_off});
             as_.Vcvtph2ps(xlo, xlo);
             as_.Roundps(xlo, xlo, round_imm);
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
             // Vcvtps2ph already zeroes the upper 64 bits of xlo.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xlo);
           } else {
@@ -1362,8 +1362,8 @@
             as_.Vcvtph2ps(xhi, xhi);
             as_.Roundps(xlo, xlo, round_imm);
             as_.Roundps(xhi, xhi, round_imm);
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
-            as_.Vcvtps2ph(xhi, xhi, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
+            as_.Vcvtps2ph(xhi, xhi, int8_t{4});
             as_.Pslldq(xhi, int8_t{8});
             as_.Por(xlo, xhi);
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xlo);
@@ -1434,7 +1434,7 @@
             as_.Por(tmp, half);     // tmp = copysign(0.5, xlo)
             as_.Addps(xlo, tmp);
             as_.Roundps(xlo, xlo, int8_t{0x03});
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
             // Vcvtps2ph zeroes the upper 64 bits of xlo.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xlo);
           } else {
@@ -1452,14 +1452,14 @@
             as_.Por(tmp, half);
             as_.Addps(xlo, tmp);
             as_.Roundps(xlo, xlo, int8_t{0x03});
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
             // FRINTA dance on high half; narrow.
             as_.Movdqa(tmp, xhi);
             as_.Pand(tmp, smask);
             as_.Por(tmp, half);
             as_.Addps(xhi, tmp);
             as_.Roundps(xhi, xhi, int8_t{0x03});
-            as_.Vcvtps2ph(xhi, xhi, int8_t{0});
+            as_.Vcvtps2ph(xhi, xhi, int8_t{4});
             // Recombine: xhi << 8 bytes; xlo |= xhi.
             as_.Pslldq(xhi, int8_t{8});
             as_.Por(xlo, xhi);
@@ -2401,7 +2401,7 @@
             as_.Movq(xlo, {.base = Assembler::rbp, .disp = vn_off});
             as_.Vcvtph2ps(xlo, xlo);
             as_.Sqrtps(xlo, xlo);
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
             // Vcvtps2ph already zeroes the upper 64 bits of xlo.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xlo);
           } else {
@@ -2419,8 +2419,8 @@
             as_.Sqrtps(xlo, xlo);
             as_.Sqrtps(xhi, xhi);
             // Narrow each back to 4 FP16 in the low 64 bits.
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
-            as_.Vcvtps2ph(xhi, xhi, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
+            as_.Vcvtps2ph(xhi, xhi, int8_t{4});
             // Shift high result into the upper 64 bits and OR with low.
             as_.Pslldq(xhi, int8_t{8});
             as_.Por(xlo, xhi);
@@ -2997,7 +2997,7 @@
           // lanes into the low 64 bits, so the scalar result is at byte 0;
           // shifting left then right by 14 bytes keeps those two bytes and
           // zeroes the upper 112 bits of Hd.
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
           as_.Pslldq(xn, int8_t{14});
           as_.Psrldq(xn, int8_t{14});
         } else {

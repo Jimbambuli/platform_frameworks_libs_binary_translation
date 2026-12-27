@@ -28,6 +28,10 @@
 #include <random>
 #include <type_traits>
 
+#if defined(__x86_64__)
+#include <smmintrin.h>
+#endif
+
 #include "../faulty_memory_accesses.h"
 
 #include "berberis/base/bit_util.h"
@@ -38,6 +42,7 @@
 #include "berberis/guest_state/guest_state.h"
 #include "berberis/kernel_api/run_guest_syscall.h"
 #include "berberis/runtime_primitives/interpret_helpers.h"
+#include "berberis/runtime_primitives/platform.h"
 #include "berberis/runtime_primitives/runtime_library.h"
 
 // The guest's rounding mode and exception flags are the host's MXCSR: the compiler must not move,
@@ -5528,8 +5533,8 @@ class Interpreter {
           return;
         }
         case 0b000111: {  // FCVT Hd, Dn (double -> half) - approximate
-          float f = static_cast<float>(src);
-          uint16_t half = FpSingleToHalf(f);
+          // One rounding: through the single rounded to odd.
+          uint16_t half = FpSingleToHalf(std::bit_cast<float>(FpDoubleToFloatRtO(src)));
           state_->cpu.v[args.rd] = 0;
           memcpy(&state_->cpu.v[args.rd], &half, 2);
           return;
@@ -8028,9 +8033,7 @@ class Interpreter {
           for (uint8_t i = 0; i < 4; i++) {
             uint16_t h;
             memcpy(&h, reinterpret_cast<const uint8_t*>(&src) + src_off + i * 2, 2);
-            _Float16 hf;
-            memcpy(&hf, &h, 2);
-            float f = static_cast<float>(hf);
+            float f = FpHalfToSingle(h);
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 4, &f, 4);
           }
         } else {
@@ -8051,17 +8054,14 @@ class Interpreter {
             memcpy(reinterpret_cast<uint8_t*>(&result) + dst_off + i * 4, &f, 4);
           }
         } else if (args.size == 0b00) {
-          // FP32 -> FP16 narrow (4 lanes), round-to-nearest-even (the _Float16
-          // conversion matches the JIT's VCVTPS2PH imm8=0). FCVTN2 (Q=1) writes
+          // FP32 -> FP16 narrow (4 lanes) in the FPCR's rounding mode. FCVTN2 (Q=1) writes
           // the high 64 bits and preserves the low half.
           result = args.q ? state_->cpu.v[args.rd] : static_cast<__uint128_t>(0);
           uint8_t dst_off = args.q ? 8 : 0;
           for (uint8_t i = 0; i < 4; i++) {
             float f;
             memcpy(&f, reinterpret_cast<const uint8_t*>(&src) + i * 4, 4);
-            _Float16 hf = static_cast<_Float16>(f);
-            uint16_t h;
-            memcpy(&h, &hf, 2);
+            uint16_t h = FpSingleToHalf(f);
             memcpy(reinterpret_cast<uint8_t*>(&result) + dst_off + i * 2, &h, 2);
           }
         } else {
@@ -10311,7 +10311,19 @@ class Interpreter {
   //
 
   // Half-precision float conversion helpers (IEEE 754 binary16).
-  static uint16_t FpSingleToHalf(float f) {
+  uint16_t FpSingleToHalf(float f) {
+    if (std::isnan(f) && (state_->cpu.cached_fpcr & (1u << 25))) {  // DN
+      FpCheckCompareNaNs(f, f, false);                              // IOC
+      return 0x7e00;
+    }
+#if defined(__x86_64__)
+    // The host's conversion has the rounding mode, the quiet NaN and the exception flags.
+    if (host_platform::kHasF16C) {
+      __m128 half;
+      asm("vcvtps2ph $4, %1, %0" : "=x"(half) : "x"(_mm_set_ss(f)));
+      return static_cast<uint16_t>(_mm_cvtsi128_si32(_mm_castps_si128(half)));
+    }
+#endif
     uint32_t fbits;
     memcpy(&fbits, &f, 4);
     uint16_t sign = (fbits >> 16) & 0x8000;
@@ -10469,6 +10481,13 @@ class Interpreter {
   }
 
   static float FpHalfToSingle(uint16_t h) {
+#if defined(__x86_64__)
+    if (host_platform::kHasF16C) {
+      __m128 single;
+      asm("vcvtph2ps %1, %0" : "=x"(single) : "x"(_mm_cvtsi32_si128(h)));
+      return _mm_cvtss_f32(single);
+    }
+#endif
     uint32_t sign = static_cast<uint32_t>(h & 0x8000) << 16;
     uint32_t exp = (h >> 10) & 0x1F;
     uint32_t frac = h & 0x3FF;

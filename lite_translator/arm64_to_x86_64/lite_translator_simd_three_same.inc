@@ -1508,7 +1508,7 @@
           as_.Movq(xm, {.base = Assembler::rbp, .disp = vm_off});
           as_.Vcvtph2ps(xm, xm);
           fp_op(xn, xm);
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
           // Vcvtps2ph auto-zeroes upper 64 bits.
           as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xn);
         } else {
@@ -1528,8 +1528,8 @@
           as_.Vcvtph2ps(xm_hi, xm_hi);
           fp_op(xn, xm);
           fp_op(xn_hi, xm_hi);
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
-          as_.Vcvtps2ph(xn_hi, xn_hi, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
+          as_.Vcvtps2ph(xn_hi, xn_hi, int8_t{4});
           as_.Pslldq(xn_hi, int8_t{8});
           as_.Por(xn, xn_hi);
           as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xn);
@@ -1585,7 +1585,7 @@
           as_.Vcvtph2ps(xm, xm);
           as_.Subps(xn, xm);
           as_.Pand(xn, mask);
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
           // Vcvtps2ph auto-zeroes the upper 64 bits.
           as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xn);
         } else {
@@ -1607,8 +1607,8 @@
           as_.Subps(xn_hi, xm_hi);
           as_.Pand(xn, mask);
           as_.Pand(xn_hi, mask);
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
-          as_.Vcvtps2ph(xn_hi, xn_hi, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
+          as_.Vcvtps2ph(xn_hi, xn_hi, int8_t{4});
           as_.Pslldq(xn_hi, int8_t{8});
           as_.Por(xn, xn_hi);
           as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xn);
@@ -1898,7 +1898,7 @@
             as_.Movdqa(xn, t_mask_a);
           }
           if (is_max) as_.Pxor(xn, sign_mask);
-          as_.Vcvtps2ph(xn, xn, int8_t{0});
+          as_.Vcvtps2ph(xn, xn, int8_t{4});
           // Vcvtps2ph auto-zeroes upper 64 bits.
           as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xn);
           return;
@@ -1983,8 +1983,8 @@
           as_.Movdqa(xn_hi, t_mask_a);
         }
         if (is_max) { as_.Pxor(xn, sign_mask); as_.Pxor(xn_hi, sign_mask); }
-        as_.Vcvtps2ph(xn, xn, int8_t{0});
-        as_.Vcvtps2ph(xn_hi, xn_hi, int8_t{0});
+        as_.Vcvtps2ph(xn, xn, int8_t{4});
+        as_.Vcvtps2ph(xn_hi, xn_hi, int8_t{4});
         as_.Pslldq(xn_hi, int8_t{8});
         as_.Por(xn, xn_hi);
         as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xn);
@@ -2092,7 +2092,7 @@
             as_.Movq(xm, {.base = Assembler::rbp, .disp = vm_off});
             as_.Vcvtph2ps(xm, xm);
             emit_pass();
-            as_.Vcvtps2ph(xiu, xiu, int8_t{0});
+            as_.Vcvtps2ph(xiu, xiu, int8_t{4});
             // Vcvtps2ph auto-zeroes upper 64 bits.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xiu);
           } else {
@@ -2103,7 +2103,7 @@
             as_.Movq(xm, {.base = Assembler::rbp, .disp = vm_off});
             as_.Vcvtph2ps(xm, xm);
             emit_pass();
-            as_.Vcvtps2ph(xlo, xiu, int8_t{0});
+            as_.Vcvtps2ph(xlo, xiu, int8_t{4});
             // xlo holds 4 FP16 lanes in low 64 (lanes 0..3 of result).
 
             as_.Movdqu(xn, {.base = Assembler::rbp, .disp = vn_off});
@@ -2113,7 +2113,7 @@
             as_.Psrldq(xm, int8_t{8});
             as_.Vcvtph2ps(xm, xm);
             emit_pass();
-            as_.Vcvtps2ph(xiu, xiu, int8_t{0});
+            as_.Vcvtps2ph(xiu, xiu, int8_t{4});
             // xiu holds 4 FP16 lanes in low 64 (lanes 4..7 of result).
 
             as_.Pslldq(xiu, int8_t{8});
@@ -2295,7 +2295,7 @@
             as_.Movq(xd_f32, {.base = Assembler::rbp, .disp = vd_off});
             as_.Vcvtph2ps(xd_f32, xd_f32);
             emit_quad();
-            as_.Vcvtps2ph(xres, xres, int8_t{0});
+            as_.Vcvtps2ph(xres, xres, int8_t{4});
             // Vcvtps2ph auto-zeroes upper 64 bits.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xres);
           } else {
@@ -2310,7 +2310,7 @@
             as_.Movq(xd_f32, {.base = Assembler::rbp, .disp = vd_off});
             as_.Vcvtph2ps(xd_f32, xd_f32);
             emit_quad();
-            as_.Vcvtps2ph(xlo, xres, int8_t{0});
+            as_.Vcvtps2ph(xlo, xres, int8_t{4});
             // xlo: 4 FP16 lanes in low 64 (lanes 0..3 of result).
 
             as_.Movdqu(xn_f32, {.base = Assembler::rbp, .disp = vn_off});
@@ -2323,7 +2323,7 @@
             as_.Psrldq(xd_f32, int8_t{8});
             as_.Vcvtph2ps(xd_f32, xd_f32);
             emit_quad();
-            as_.Vcvtps2ph(xres, xres, int8_t{0});
+            as_.Vcvtps2ph(xres, xres, int8_t{4});
             // xres: 4 FP16 lanes in low 64 (lanes 4..7 of result).
 
             as_.Pslldq(xres, int8_t{8});
@@ -2495,7 +2495,7 @@
             as_.Movq(xm, {.base = Assembler::rbp, .disp = vm_off});
             as_.Vcvtph2ps(xm, xm);
             emit_pass();
-            as_.Vcvtps2ph(xmul, xmul, int8_t{0});
+            as_.Vcvtps2ph(xmul, xmul, int8_t{4});
             // Vcvtps2ph auto-zeroes upper 64 bits.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xmul);
           } else {
@@ -2506,7 +2506,7 @@
             as_.Movq(xm, {.base = Assembler::rbp, .disp = vm_off});
             as_.Vcvtph2ps(xm, xm);
             emit_pass();
-            as_.Vcvtps2ph(xlo, xmul, int8_t{0});
+            as_.Vcvtps2ph(xlo, xmul, int8_t{4});
             // xlo has 4 FP16 lanes in low 64 bits.
 
             as_.Movdqu(xn, {.base = Assembler::rbp, .disp = vn_off});
@@ -2516,7 +2516,7 @@
             as_.Psrldq(xm, int8_t{8});
             as_.Vcvtph2ps(xm, xm);
             emit_pass();
-            as_.Vcvtps2ph(xmul, xmul, int8_t{0});
+            as_.Vcvtps2ph(xmul, xmul, int8_t{4});
             // xmul has 4 FP16 lanes in low 64 bits.
 
             as_.Pslldq(xmul, int8_t{8});
@@ -5666,20 +5666,20 @@
           as_.Vcvtph2ps(xhi, xhi);
           as_.Haddps(xlo, xhi);
           if (!args.q) {
-            as_.Vcvtps2ph(xlo, xlo, int8_t{0});
+            as_.Vcvtps2ph(xlo, xlo, int8_t{4});
             // Vcvtps2ph already zeroes the upper 64 bits; no MaskLow64 needed.
             as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xlo);
             return;
           }
           // .8H: stash lanes 0..3, then fold Vm's two halves into lanes 4..7.
-          as_.Vcvtps2ph(xacc, xlo, int8_t{0});
+          as_.Vcvtps2ph(xacc, xlo, int8_t{4});
           as_.Movq(xlo, {.base = Assembler::rbp, .disp = vm_off});
           as_.Vcvtph2ps(xlo, xlo);
           as_.Movdqu(xhi, {.base = Assembler::rbp, .disp = vm_off});
           as_.Psrldq(xhi, int8_t{8});
           as_.Vcvtph2ps(xhi, xhi);
           as_.Haddps(xlo, xhi);
-          as_.Vcvtps2ph(xlo, xlo, int8_t{0});
+          as_.Vcvtps2ph(xlo, xlo, int8_t{4});
           as_.Pslldq(xlo, int8_t{8});
           as_.Por(xacc, xlo);
           as_.Movdqu({.base = Assembler::rbp, .disp = vd_off}, xacc);

@@ -8935,10 +8935,9 @@ TEST_F(Arm64HeavyOptimizerFrontendTest, FcvtDtoH) {
   if (!host_platform::kHasF16C) GTEST_SKIP() << "no F16C";
   static const uint32_t code[] = {FcvtDtoH(0, 1)};
   SetVf64(&state_, 1, 2.0);
-  bool ok = false;
+  bool ok = true;
   RunRegion(&state_, code, ToGuestAddr(code) + sizeof(code), &ok);
-  ASSERT_TRUE(ok);
-  EXPECT_HALF_CLEAN(state_, 0, 0x4000);  // 2.0h
+  EXPECT_FALSE(ok);  // the interpreter's: by way of single it would be rounded twice
 }
 // Narrow with RNE rounding: 1.5f is exactly representable in FP16 (0x3E00).
 TEST_F(Arm64HeavyOptimizerFrontendTest, FcvtStoHExact) {
