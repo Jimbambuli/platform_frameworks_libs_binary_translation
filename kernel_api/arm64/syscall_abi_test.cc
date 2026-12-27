@@ -19,6 +19,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <memory>
 
@@ -30,14 +31,17 @@ namespace berberis {
 
 namespace {
 
+constexpr uint64_t kArm64NrPrctl = 167;
 constexpr uint64_t kArm64NrGettid = 178;
 
-int64_t Syscall(uint64_t x8) {
+int64_t Syscall(uint64_t x8, uint64_t arg0 = 0, uint64_t arg1 = 0) {
   ThreadState state{};
   std::unique_ptr<GuestThread, decltype(&GuestThread::Destroy)> guest_thread(
       GuestThread::CreateForTest(&state), GuestThread::Destroy);
   state.thread = guest_thread.get();
   state.cpu.x[8] = x8;
+  state.cpu.x[0] = arg0;
+  state.cpu.x[1] = arg1;
   RunGuestSyscall(&state);
   return static_cast<int64_t>(state.cpu.x[0]);
 }
@@ -46,6 +50,14 @@ int64_t Syscall(uint64_t x8) {
 TEST(Arm64SyscallAbiTest, NumberIsW8) {
   EXPECT_EQ(Syscall(kArm64NrGettid), syscall(SYS_gettid));
   EXPECT_EQ(Syscall(0xdeadbeef'00000000 | kArm64NrGettid), syscall(SYS_gettid));
+}
+
+TEST(Arm64SyscallAbiTest, TaggedAddressAbiStaysOff) {
+  constexpr uint64_t kSetTaggedAddrCtrl = 55;
+  constexpr uint64_t kGetTaggedAddrCtrl = 56;
+  EXPECT_EQ(Syscall(kArm64NrPrctl, kGetTaggedAddrCtrl), 0);
+  EXPECT_EQ(Syscall(kArm64NrPrctl, kSetTaggedAddrCtrl, 0), 0);
+  EXPECT_EQ(Syscall(kArm64NrPrctl, kSetTaggedAddrCtrl, 1), -EINVAL);
 }
 
 }  // namespace
