@@ -17849,24 +17849,24 @@ TEST_F(Arm64LiteTranslateRegionTest, BrkDeliversSigtrap) {
   EXPECT_EQ(g_brk_signal, SIGTRAP);
 }
 
-// HLT is a breakpoint-class exception and shares BRK's synchronous-SIGTRAP
-// path. HVC/SMC/DCPS1-3 are UNDEFINED at EL0 and deliver SIGILL. Each test
+// HLT without an external debugger and HVC/SMC/DCPS1-3 are UNDEFINED at EL0 and
+// deliver SIGILL. Each test
 // confirms the opcode decodes and routes to a guest signal (never a translator
 // abort). All reuse BrkTrapHandler (records the signal, then siglongjmps out).
-TEST_F(Arm64LiteTranslateRegionTest, HltDeliversSigtrap) {
+TEST_F(Arm64LiteTranslateRegionTest, HltDeliversSigill) {
   struct sigaction sa = {};
   struct sigaction old_sa = {};
   sa.sa_handler = BrkTrapHandler;
   sigemptyset(&sa.sa_mask);
-  ASSERT_EQ(sigaction(SIGTRAP, &sa, &old_sa), 0);
+  ASSERT_EQ(sigaction(SIGILL, &sa, &old_sa), 0);
   static const uint32_t code[] = {0xD4400000u};  // HLT #0
   state_.cpu.insn_addr = ToGuestAddr(code);
   g_brk_signal = 0;
   if (sigsetjmp(g_brk_jmp, 1) == 0) {
     InterpretInsn(&state_);
   }
-  sigaction(SIGTRAP, &old_sa, nullptr);
-  EXPECT_EQ(g_brk_signal, SIGTRAP);
+  sigaction(SIGILL, &old_sa, nullptr);
+  EXPECT_EQ(g_brk_signal, SIGILL);
 }
 
 TEST_F(Arm64LiteTranslateRegionTest, HvcDeliversSigill) {
