@@ -152,6 +152,24 @@ TEST(UContextLayout, FpsimdEmbeddedInReservedWithBionicMagic) {
       << "missing NULL terminator size after FPSIMD block";
 }
 
+TEST(UContextLayout, EsrRecordFollowsFpsimd) {
+  GuestContext ctx;
+  CPUState cpu{};
+  FillCpuState(&cpu);
+  ctx.Save(&cpu);
+  ctx.SetFaultAddress(0x1238);
+  ctx.SetEsr(/*is_fetch=*/false, /*is_write=*/true, /*is_permission=*/true);
+
+  const uint8_t* mctx = static_cast<const uint8_t*>(ctx.ptr()) + kUcMcontextOff;
+  EXPECT_EQ(ReadAt<uint64_t>(mctx, kFaultAddressOff), 0x1238u);
+  const uint8_t* record = mctx + kReservedOff + kFpsimdContextSize;
+  EXPECT_EQ(ReadAt<uint32_t>(record, 0), 0x45535201u);
+  EXPECT_EQ(ReadAt<uint32_t>(record, 4), 16u);
+  EXPECT_EQ(ReadAt<uint64_t>(record, 8), 0x9200004Fu);  // data abort from EL0, write, permission
+  EXPECT_EQ(ReadAt<uint32_t>(record, 16), 0u);
+  EXPECT_EQ(ReadAt<uint32_t>(record, 20), 0u);
+}
+
 TEST(UContextLayout, RestoreRoundTrip) {
   GuestContext ctx;
   CPUState orig{};
