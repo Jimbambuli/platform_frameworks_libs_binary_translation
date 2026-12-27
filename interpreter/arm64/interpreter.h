@@ -5106,7 +5106,8 @@ class Interpreter {
       case Decoder::AdvSimdThreeSameOpcode::kFminnmpV: {
         auto reduce_f = [&](float a, float b) -> float {
           switch (args.opcode) {
-            case Decoder::AdvSimdThreeSameOpcode::kFaddpV:   return a + b;
+            case Decoder::AdvSimdThreeSameOpcode::kFaddpV:
+              return FpNaNResult(a + b, {a, b});
             case Decoder::AdvSimdThreeSameOpcode::kFmaxpV:   return FmaxScalar<float>(a, b);
             case Decoder::AdvSimdThreeSameOpcode::kFminpV:   return FminScalar<float>(a, b);
             case Decoder::AdvSimdThreeSameOpcode::kFmaxnmpV: return FmaxnmScalar<float>(a, b);
@@ -5115,7 +5116,8 @@ class Interpreter {
         };
         auto reduce_d = [&](double a, double b) -> double {
           switch (args.opcode) {
-            case Decoder::AdvSimdThreeSameOpcode::kFaddpV:   return a + b;
+            case Decoder::AdvSimdThreeSameOpcode::kFaddpV:
+              return FpNaNResult(a + b, {a, b});
             case Decoder::AdvSimdThreeSameOpcode::kFmaxpV:   return FmaxScalar<double>(a, b);
             case Decoder::AdvSimdThreeSameOpcode::kFminpV:   return FminScalar<double>(a, b);
             case Decoder::AdvSimdThreeSameOpcode::kFmaxnmpV: return FmaxnmScalar<double>(a, b);
@@ -5256,7 +5258,8 @@ class Interpreter {
                 rh = (std::fabs(a) > std::fabs(b)) ? uint16_t{0xFFFF} : uint16_t{0};
                 break;
               case Decoder::AdvSimdThreeSameOpcode::kFabdV:
-                rh = FpSingleToHalf(std::fabs(a - b)); break;
+                rh = FpSingleToHalf(std::fabs(FpNaNResult(a - b, {a, b})));
+                break;
               // FP16 vector FRECPS / FRSQRTS via FP32.
               case Decoder::AdvSimdThreeSameOpcode::kFrecpsV:
                 rh = FpSingleToHalf(FrecpsScalar<float>(a, b)); break;
@@ -5321,7 +5324,8 @@ class Interpreter {
                 memcpy(&r, &bits, 8); break;
               }
               case Decoder::AdvSimdThreeSameOpcode::kFabdV:
-                r = std::fabs(a - b); break;
+                r = std::fabs(FpNaNResult(a - b, {a, b}));
+                break;
               case Decoder::AdvSimdThreeSameOpcode::kFrecpsV:
                 r = FrecpsScalar<double>(a, b); break;
               case Decoder::AdvSimdThreeSameOpcode::kFrsqrtsV:
@@ -5374,7 +5378,8 @@ class Interpreter {
                 memcpy(&r, &bits, 4); break;
               }
               case Decoder::AdvSimdThreeSameOpcode::kFabdV:
-                r = std::fabs(a - b); break;
+                r = std::fabs(FpNaNResult(a - b, {a, b}));
+                break;
               case Decoder::AdvSimdThreeSameOpcode::kFrecpsV:
                 r = FrecpsScalar<float>(a, b); break;
               case Decoder::AdvSimdThreeSameOpcode::kFrsqrtsV:
@@ -5689,7 +5694,9 @@ class Interpreter {
         case 0b0101: result = FminScalar<float>(src_n, src_m); break;    // FMIN
         case 0b0110: result = FmaxnmScalar<float>(src_n, src_m); break;  // FMAXNM
         case 0b0111: result = FminnmScalar<float>(src_n, src_m); break;  // FMINNM
-        case 0b1000: result = -(src_n * src_m); break;    // FNMUL
+        case 0b1000:
+          result = FpFlipSign(FpNaNResult(src_n * src_m, {src_n, src_m}));
+          break;  // FNMUL
         default: Undefined(); return;
       }
 
@@ -5713,7 +5720,9 @@ class Interpreter {
         case 0b0101: result = FminScalar<double>(src_n, src_m); break;    // FMIN
         case 0b0110: result = FmaxnmScalar<double>(src_n, src_m); break;  // FMAXNM
         case 0b0111: result = FminnmScalar<double>(src_n, src_m); break;  // FMINNM
-        case 0b1000: result = -(src_n * src_m); break;    // FNMUL
+        case 0b1000:
+          result = FpFlipSign(FpNaNResult(src_n * src_m, {src_n, src_m}));
+          break;  // FNMUL
         default: Undefined(); return;
       }
 
@@ -5741,7 +5750,9 @@ class Interpreter {
         case 0b0101: result = FminScalar<float>(src_n, src_m); break;    // FMIN
         case 0b0110: result = FmaxnmScalar<float>(src_n, src_m); break;  // FMAXNM
         case 0b0111: result = FminnmScalar<float>(src_n, src_m); break;  // FMINNM
-        case 0b1000: result = -(src_n * src_m); break;    // FNMUL
+        case 0b1000:
+          result = FpFlipSign(FpNaNResult(src_n * src_m, {src_n, src_m}));
+          break;  // FNMUL
         default: Undefined(); return;
       }
 
@@ -5987,13 +5998,15 @@ class Interpreter {
         if ((args.size & 1) == 0) {
           uint32_t x = static_cast<uint32_t>(src);
           uint32_t exp = (x >> 23) & 0xff;
-          result = (exp == 0xff && (x & 0x7fffff)) ? FpProcessNaN32(x)
-                   : (x & 0x80000000u) | ((exp == 0 ? 0xfeu : (~exp & 0xff)) << 23);
+          result = (exp == 0xff && (x & 0x7fffff))
+                       ? std::bit_cast<uint32_t>(FpProcessNaNs({std::bit_cast<float>(x)}))
+                       : (x & 0x80000000u) | ((exp == 0 ? 0xfeu : (~exp & 0xff)) << 23);
         } else {
           uint64_t x = static_cast<uint64_t>(src);
           uint64_t exp = (x >> 52) & 0x7ff;
-          result = (exp == 0x7ff && (x & ((uint64_t{1} << 52) - 1))) ? FpProcessNaN64(x)
-                   : (x & (uint64_t{1} << 63)) | ((exp == 0 ? 0x7feu : (~exp & 0x7ff)) << 52);
+          result = (exp == 0x7ff && (x & ((uint64_t{1} << 52) - 1)))
+                       ? std::bit_cast<uint64_t>(FpProcessNaNs({std::bit_cast<double>(x)}))
+                       : (x & (uint64_t{1} << 63)) | ((exp == 0 ? 0x7feu : (~exp & 0x7ff)) << 52);
         }
         break;
       }
@@ -6206,7 +6219,7 @@ class Interpreter {
               break;
             }
             case Decoder::AdvSimdScalarThreeSameOpcode::kFabd:
-              r16 = FpSingleToHalf(std::fabs(a - b));
+              r16 = FpSingleToHalf(std::fabs(FpNaNResult(a - b, {a, b})));
               break;
             case Decoder::AdvSimdScalarThreeSameOpcode::kFcmeq:
               r16 = (a == b) ? uint16_t{0xFFFF} : uint16_t{0};
@@ -6249,7 +6262,7 @@ class Interpreter {
           uint64_t r64;
           switch (args.opcode) {
             case Decoder::AdvSimdScalarThreeSameOpcode::kFabd: {
-              double d = std::fabs(a - b);
+              double d = std::fabs(FpNaNResult(a - b, {a, b}));
               memcpy(&r64, &d, sizeof(r64));
               break;
             }
@@ -6288,7 +6301,7 @@ class Interpreter {
           uint32_t r32;
           switch (args.opcode) {
             case Decoder::AdvSimdScalarThreeSameOpcode::kFabd: {
-              float f = std::fabs(a - b);
+              float f = std::fabs(FpNaNResult(a - b, {a, b}));
               memcpy(&r32, &f, sizeof(r32));
               break;
             }
@@ -6719,7 +6732,7 @@ class Interpreter {
           float f;
           switch (args.opcode) {
             case Decoder::AdvSimdScalarPairwiseOpcode::kFaddpScalar:
-              f = a + b;
+              f = FpNaNResult(a + b, {a, b});
               break;
             case Decoder::AdvSimdScalarPairwiseOpcode::kFmaxpScalar:
               f = FmaxScalar<float>(a, b); break;
@@ -6743,7 +6756,7 @@ class Interpreter {
           memcpy(&b, &hi, 8);
           switch (args.opcode) {
             case Decoder::AdvSimdScalarPairwiseOpcode::kFaddpScalar:
-              d = a + b;
+              d = FpNaNResult(a + b, {a, b});
               break;
             case Decoder::AdvSimdScalarPairwiseOpcode::kFmaxpScalar:
               d = FmaxScalar<double>(a, b); break;
@@ -6766,7 +6779,7 @@ class Interpreter {
           memcpy(&b, &b_bits, 4);
           switch (args.opcode) {
             case Decoder::AdvSimdScalarPairwiseOpcode::kFaddpScalar:
-              f = a + b;
+              f = FpNaNResult(a + b, {a, b});
               break;
             case Decoder::AdvSimdScalarPairwiseOpcode::kFmaxpScalar:
               f = FmaxScalar<float>(a, b); break;
@@ -9672,9 +9685,13 @@ class Interpreter {
     return static_cast<int64_t>(x << (64 - bits)) >> (64 - bits);
   }
 
-  // Arm ARM FPProcessNaN: a NaN operand becomes quiet.
-  static uint64_t FpProcessNaN32(uint32_t x) { return x | 0x00400000u; }
-  static uint64_t FpProcessNaN64(uint64_t x) { return x | (uint64_t{1} << 51); }
+  // Arm ARM FPNeg: the sign bit alone, of a NaN too.
+  static float FpFlipSign(float x) {
+    return std::bit_cast<float>(std::bit_cast<uint32_t>(x) ^ 0x80000000u);
+  }
+  static double FpFlipSign(double x) {
+    return std::bit_cast<double>(std::bit_cast<uint64_t>(x) ^ (uint64_t{1} << 63));
+  }
 
   // Arm ARM FPRecipEstimate / FPRSqrtEstimate for N = 32 or 64 bits (8-bit estimates;
   // round-to-nearest overflow; no FPCR.FZ flushing). Raises IOC/DZC/OFC like the pseudocode;
@@ -9767,7 +9784,8 @@ class Interpreter {
   F FpProcessNaNs(std::initializer_list<F> ops) {
     using U = FpBitsOf<F>;
     constexpr U kQuiet = U{1} << (sizeof(F) == 4 ? 22 : 51);
-    constexpr U kDefault = sizeof(F) == 4 ? U{0x7fc00000} : U{0x7ff8} << 48;
+    constexpr U kDefault =
+        static_cast<U>(sizeof(F) == 4 ? uint64_t{0x7fc00000} : uint64_t{0x7ff8} << 48);
     U out = kDefault;
     bool have = false;
     for (F x : ops) {
@@ -10369,51 +10387,35 @@ class Interpreter {
   // a XOR sign of b), per ARM ARM C7.2.149 FMULX.  Standard FP NaN
   // propagation otherwise.
   template <typename FpType>
-  static FpType FmulxScalar(FpType a, FpType b) {
+  FpType FmulxScalar(FpType a, FpType b) {
     if ((a == FpType{0} && std::isinf(b)) ||
         (std::isinf(a) && b == FpType{0})) {
       bool neg = std::signbit(a) ^ std::signbit(b);
       return neg ? FpType{-2} : FpType{2};
     }
-    return a * b;
+    return FpNaNResult(a * b, {a, b});
   }
 
-  // FRECPS scalar semantics: (2.0 - a*b), used as a Newton-Raphson refinement
-  // step after FRECPE.  Per ARM ARM C7.2.151 FRECPS:
-  //   - if either operand is NaN, the default NaN is returned
-  //   - if exactly one operand is ±0 and the other is ±inf, result is +2.0
-  //     (unsigned — unlike FMULX which preserves XOR sign)
-  //   - otherwise: FPRecipStepFused = FMA(-a, b, 2.0)  (single rounding)
+  // Arm ARM FPRecipStepFused: 2 - a*b with one rounding; 0*Inf counts as 0. The negation comes
+  // before FPProcessNaNs, so a NaN in `a` changes its sign.
   template <typename FpType>
-  static FpType FrecpsScalar(FpType a, FpType b) {
-    if (std::isnan(a) || std::isnan(b)) {
-      return std::numeric_limits<FpType>::quiet_NaN();
-    }
-    if ((a == FpType{0} && std::isinf(b)) ||
-        (std::isinf(a) && b == FpType{0})) {
-      return FpType{2};
-    }
-    return std::fma(-a, b, FpType{2});
+  FpType FrecpsScalar(FpType a, FpType b) {
+    a = FpFlipSign(a);
+    if (std::isnan(a) || std::isnan(b)) return FpProcessNaNs({a, b});
+    if ((a == FpType{0} && std::isinf(b)) || (std::isinf(a) && b == FpType{0})) return FpType{2};
+    return FpMulAdd(FpType{2}, a, b);
   }
 
-  // FRSQRTS scalar semantics: (3.0 - a*b)/2, used as a Newton-Raphson
-  // refinement step after FRSQRTE.  Per ARM ARM C7.2.155 FRSQRTS:
-  //   - if either operand is NaN, the default NaN is returned
-  //   - if exactly one operand is ±0 and the other is ±inf, result is +1.5
-  //   - otherwise: FPRSqrtStepFused = FMA(-a, b, 3.0) / 2  (FMA single rounding,
-  //     then divide-by-two is exact since it's just an exponent decrement for
-  //     non-denormals; for denormals the divide-by-two is also exact in IEEE
-  //     binary FP)
+  // Arm ARM FPRSqrtStepFused: (3 - a*b) / 2 with one rounding. Halving a factor first keeps a
+  // product near the largest number from overflowing.
   template <typename FpType>
-  static FpType FrsqrtsScalar(FpType a, FpType b) {
-    if (std::isnan(a) || std::isnan(b)) {
-      return std::numeric_limits<FpType>::quiet_NaN();
-    }
-    if ((a == FpType{0} && std::isinf(b)) ||
-        (std::isinf(a) && b == FpType{0})) {
-      return FpType{1.5};
-    }
-    return std::fma(-a, b, FpType{3}) / FpType{2};
+  FpType FrsqrtsScalar(FpType a, FpType b) {
+    a = FpFlipSign(a);
+    if (std::isnan(a) || std::isnan(b)) return FpProcessNaNs({a, b});
+    if ((a == FpType{0} && std::isinf(b)) || (std::isinf(a) && b == FpType{0})) return FpType{1.5};
+    if (std::fabs(a) >= FpType{2}) return FpMulAdd(FpType{1.5}, a / FpType{2}, b);
+    if (std::fabs(b) >= FpType{2}) return FpMulAdd(FpType{1.5}, a, b / FpType{2});
+    return FpMulAdd(FpType{3}, a, b) / FpType{2};
   }
 
   // FMAX / FMIN / FMAXNM / FMINNM scalar semantics, parameterized by FP type.
