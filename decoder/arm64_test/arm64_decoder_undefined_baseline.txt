@@ -60,6 +60,7 @@ frintn
 fscale
 ftmopa
 fvdot
+hlt
 hvc
 ld1b
 ld1d
