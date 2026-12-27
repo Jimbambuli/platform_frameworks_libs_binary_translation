@@ -182,7 +182,8 @@ void RunGuestSyscall(ThreadState* state) {
   ScopedErrno scoped_errno;
 
   // ARM64 Linux takes arguments in x0-x5 and syscall number in x8.
-  long guest_nr = state->cpu.x[8];
+  // The kernel looks at w8 only.
+  long guest_nr = static_cast<int32_t>(state->cpu.x[8]);
 
   if (kInstrumentSyscalls) {
     OnSyscall(state, guest_nr);
