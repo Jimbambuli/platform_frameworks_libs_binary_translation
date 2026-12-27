@@ -77,7 +77,7 @@ void FillCpuState(CPUState* cpu) {
   }
   cpu->sp = 0xBB00BB00BB00BB00ULL;
   cpu->insn_addr = 0xCC00CC00CC00CC00ULL;
-  cpu->flags = 0xABCDU;
+  cpu->flags = CPUState::kFlagNegative | CPUState::kFlagCarry | CPUState::kFlagOverflow;
   // FPSR bit 27 (QC, saturation) + bit 7 (IDC) — distinct, non-zero pattern
   // that maps onto bits we actually emulate.
   cpu->emulated_fpsr = (1U << 27) | (1U << 7);
@@ -111,8 +111,8 @@ TEST(UContextLayout, SigcontextOffsetsMatchBionic) {
   }
   EXPECT_EQ(ReadAt<uint64_t>(mctx, kSpOff), 0xBB00BB00BB00BB00ULL);
   EXPECT_EQ(ReadAt<uint64_t>(mctx, kPcOff), 0xCC00CC00CC00CC00ULL);
-  // pstate is uint64; CPUState::flags is uint16, zero-extended at the boundary.
-  EXPECT_EQ(ReadAt<uint64_t>(mctx, kPstateOff), 0xABCDULL);
+  // PSTATE: N, Z, C, V in bits 31 to 28.
+  EXPECT_EQ(ReadAt<uint64_t>(mctx, kPstateOff), 0xB0000000ULL);
 }
 
 TEST(UContextLayout, FpsimdEmbeddedInReservedWithBionicMagic) {
