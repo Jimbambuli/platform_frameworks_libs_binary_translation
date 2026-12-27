@@ -217,6 +217,14 @@ class LiteTranslator {
     recovery_exits_.push_back({recovery_label, GetInsnAddr(), CaptureModifiedRegs(), fp_dirty_});
   }
 
+  // To be called right before the host instruction of a guest memory access: a fault in it exits to
+  // the current guest instruction and becomes the guest's signal.
+  void StartGuestAccess() {
+    AssemblerBase::Label* recovery_label = as_.MakeLabel();
+    as_.SetRecoveryPoint(recovery_label);
+    AddRecoveryExit(recovery_label);
+  }
+
   // Emits the stubs AddRecoveryExit deferred. Call once, after the region's
   // final exit, before finalizing the assembler.
   void EmitRecoveryExits();

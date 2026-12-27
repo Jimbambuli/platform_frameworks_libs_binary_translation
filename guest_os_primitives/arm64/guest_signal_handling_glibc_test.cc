@@ -30,6 +30,7 @@
 #include "berberis/guest_os_primitives/guest_signal.h"
 #include "berberis/guest_os_primitives/guest_thread.h"
 #include "berberis/guest_os_primitives/guest_thread_manager.h"
+#include "berberis/guest_os_primitives/scoped_pending_signals.h"
 #include "berberis/guest_state/guest_addr.h"
 #include "berberis/guest_state/guest_state.h"
 #include "berberis/runtime/berberis.h"
@@ -167,6 +168,120 @@ TEST(GuestSignalHandlingGlibcTest, DeliversSigusr1WithUcontextOnGuestStack) {
                    },
                    nullptr));
   ASSERT_EQ(0, pthread_join(worker, nullptr));
+}
+
+struct FaultCapture {
+  uint64_t count = 0;
+  uint64_t fault_address = 0;
+  int32_t code = 0;
+};
+
+// Runs `insn` as guest code with a guest handler for `sig` that records the fault and steps over
+// it.
+void RunFaultingInsn(int sig, uint32_t insn, uint64_t address, FaultCapture* capture) {
+  struct Args {
+    int sig;
+    uint32_t insn;
+    uint64_t address;
+    FaultCapture* capture;
+  } args{sig, insn, address, capture};
+  pthread_t worker;
+  ASSERT_EQ(0,
+            pthread_create(
+                &worker,
+                nullptr,
+                [](void* p) -> void* {
+                  auto* args = static_cast<Args*>(p);
+                  InitBerberis();
+                  GuestThread* thread = GetCurrentGuestThread();
+                  ScopedGuestSignalAction restore(args->sig);
+                  const uint64_t capture_addr = ToGuestAddr(args->capture);
+                  alignas(16) uint32_t handler_code[] = {
+                      0x58000189,  // ldr x9, .+48
+                      0xf940012a,  // ldr x10, [x9]
+                      0x9100054a,  // add x10, x10, #1
+                      0xf900012a,  // str x10, [x9]
+                      0xf940584a,  // ldr x10, [x2, #176]  // uc_mcontext.fault_address
+                      0xf900052a,  // str x10, [x9, #8]
+                      0xb940082a,  // ldr w10, [x1, #8]  // info->si_code
+                      0xb900112a,  // str w10, [x9, #16]
+                      0xf940dc4a,  // ldr x10, [x2, #440]  // uc_mcontext.pc
+                      0x9100114a,  // add x10, x10, #4
+                      0xf900dc4a,  // str x10, [x2, #440]
+                      0xd65f03c0,  // ret
+                      static_cast<uint32_t>(capture_addr & 0xffffffffULL),
+                      static_cast<uint32_t>(capture_addr >> 32),
+                  };
+                  ScopedExecutableCode exec_handler(handler_code, sizeof(handler_code));
+                  Guest_sigaction new_sa{};
+                  new_sa.guest_sa_sigaction = ToGuestAddr(&handler_code[0]);
+                  new_sa.sa_flags = SA_SIGINFO;
+                  int err = 0;
+                  EXPECT_TRUE(SetGuestSignalHandler(args->sig, &new_sa, nullptr, &err));
+
+                  alignas(16) const uint32_t code[] = {args->insn, 0x14000001};  // b .+4
+                  ScopedExecutableCode exec_code(code, sizeof(code));
+                  auto& cpu = thread->state()->cpu;
+                  cpu.insn_addr = ToGuestAddr(&code[0]);
+                  cpu.sp = thread->GetStackTop();
+                  cpu.x[1] = args->address;
+                  cpu.x[3] = 0;
+                  cpu.v[0] = 0x1234;
+                  const GuestAddr stop_pc = ToGuestAddr(&code[0]) + sizeof(code);
+                  auto* cache = TranslationCache::GetInstance();
+                  cache->SetStop(stop_pc);
+                  {
+                    ScopedPendingSignalsEnabler enabler(thread);
+                    ExecuteGuest(thread->state());
+                  }
+                  cache->TestingClearStop(stop_pc);
+                  EXPECT_EQ(cpu.insn_addr, stop_pc);
+                  EXPECT_TRUE(cpu.v[0] == 0x1234);  // a load that faults changes no register
+                  return nullptr;
+                },
+                &args));
+  ASSERT_EQ(0, pthread_join(worker, nullptr));
+}
+
+TEST(GuestSignalHandlingGlibcTest, MemoryFaultReachesHandlerWithAddress) {
+  constexpr uint32_t kInsns[] = {
+      0x3dc00020,  // ldr q0, [x1]
+      0x3d800020,  // str q0, [x1]
+      0xfd400020,  // ldr d0, [x1]
+      0x3d400020,  // ldr b0, [x1]
+      0x7d400020,  // ldr h0, [x1]
+      0x3ce36820,  // ldr q0, [x1, x3]
+      0xad400820,  // ldp q0, q2, [x1]
+      0xad000820,  // stp q0, q2, [x1]
+      0x4c407020,  // ld1 {v0.16b}, [x1]
+      0x4c007020,  // st1 {v0.16b}, [x1]
+      0xf9400024,  // ldr x4, [x1]
+      0xf8240025,  // ldadd x4, x5, [x1]
+      0xc8a47c25,  // cas x4, x5, [x1]
+      0xb8248025,  // swp w4, w5, [x1]
+      0xc85f7c24,  // ldxr x4, [x1]
+  };
+  for (uint32_t insn : kInsns) {
+    FaultCapture capture;
+    RunFaultingInsn(SIGSEGV, insn, 0x1230, &capture);
+    EXPECT_EQ(capture.count, 1u) << std::hex << insn;
+    EXPECT_EQ(capture.fault_address, 0x1230u) << std::hex << insn;
+    EXPECT_EQ(capture.code, SEGV_MAPERR) << std::hex << insn;
+  }
+}
+
+TEST(GuestSignalHandlingGlibcTest, UndefinedInsnHasKernelSiCode) {
+  for (uint32_t insn :
+       {0x00000007u /* udf #7 */, 0xd4400020u /* hlt #1 */, 0xd4000002u /* hvc #0 */}) {
+    FaultCapture capture;
+    RunFaultingInsn(SIGILL, insn, 0, &capture);
+    EXPECT_EQ(capture.count, 1u) << std::hex << insn;
+    EXPECT_EQ(capture.code, ILL_ILLOPC) << std::hex << insn;
+  }
+  FaultCapture capture;
+  RunFaultingInsn(SIGTRAP, 0xd4200060 /* brk #3 */, 0, &capture);
+  EXPECT_EQ(capture.count, 1u);
+  EXPECT_EQ(capture.code, TRAP_BRKPT);
 }
 
 TEST(GuestSignalHandlingGlibcTest, SigactionRoundTripPreservesFlagsOnGlibc) {
