@@ -16,6 +16,9 @@
 
 #include "berberis/guest_loader/guest_loader.h"
 
+// region digitalis
+#include <sys/auxv.h>
+// endregion
 #include <algorithm>   // std::generate
 #include <atomic>
 #include <climits>     // CHAR_BIT
@@ -513,9 +516,15 @@ GuestLoader* GuestLoader::GetInstance() {
 }
 
 void GuestLoader::StartGuestMainThread() {
+  // region digitalis
+  // The guest's app_process stands for the one the kernel started: its name is that one's.
+  static const char* argv[] = {reinterpret_cast<const char*>(getauxval(AT_EXECFN)), nullptr};
+  // endregion
   std::thread t(StartGuestExecutableImpl,
                 1,
-                GetMainExecutableRealPathPointer(),
+                // region digitalis
+                argv[0] != nullptr ? argv : GetMainExecutableRealPathPointer(),
+                // endregion
                 environ,
                 &linker_elf_file_,
                 &executable_elf_file_,

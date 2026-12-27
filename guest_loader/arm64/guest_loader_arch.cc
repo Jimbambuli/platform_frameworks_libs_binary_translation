@@ -81,6 +81,8 @@ GuestAddr InitKernelArgs(GuestAddr guest_sp,
       AT_EUID,         geteuid(),
       AT_GID,          getgid(),
       AT_EGID,         getegid(),
+      AT_FLAGS,        0,
+      AT_HWCAP2,       0,
       AT_EXECFN,       reinterpret_cast<uint64_t>(execfn),
       AT_NULL,
   };
