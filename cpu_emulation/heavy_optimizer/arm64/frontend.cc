@@ -10103,6 +10103,29 @@ void HeavyOptimizerFrontend::AdvSimdSingleStruct(const Decoder::AdvSimdSingleStr
 // same way AdvSimdThreeSame does. Every other opcode bails to the lite tier
 // (UndefinedReturningVoid) — emit NOTHING before a bail. Q=0 upper-half zeroing
 // is handled by SetVRegFull. The lowerings match lite_translator.h exactly.
+// Unsigned int32 lanes of xn to FP32. A lane with bit 31 set is halved with its lost bit kept
+// (round to odd), converted and doubled; adding 2^32 to the signed conversion would round twice.
+void HeavyOptimizerFrontend::GenUcvtfSingle(FpRegister xn) {
+  FpRegister msb = AllocTempSimdReg();
+  FpRegister half = AllocTempSimdReg();
+  FpRegister lsb = AllocTempSimdReg();
+  GenRaw<x86_64::MovdqaXRegXReg>(msb.machine_reg(), xn.machine_reg());
+  GenRaw<x86_64::PsradXRegImm>(msb.machine_reg(), int8_t{31});  // 0 or all-1s
+  GenRaw<x86_64::MovdqaXRegXReg>(half.machine_reg(), xn.machine_reg());
+  GenRaw<x86_64::PsrldXRegImm>(half.machine_reg(), int8_t{1});
+  GenRaw<x86_64::MovdqaXRegXReg>(lsb.machine_reg(), xn.machine_reg());
+  GenRaw<x86_64::PslldXRegImm>(lsb.machine_reg(), int8_t{31});
+  GenRaw<x86_64::PsrldXRegImm>(lsb.machine_reg(), int8_t{31});
+  GenRaw<x86_64::PorXRegXReg>(half.machine_reg(), lsb.machine_reg());
+  GenRaw<x86_64::PandXRegXReg>(half.machine_reg(), msb.machine_reg());
+  GenRaw<x86_64::MovdqaXRegXReg>(lsb.machine_reg(), msb.machine_reg());
+  GenRaw<x86_64::PandnXRegXReg>(lsb.machine_reg(), xn.machine_reg());  // lanes below 2^31
+  GenRaw<x86_64::PorXRegXReg>(half.machine_reg(), lsb.machine_reg());
+  GenRaw<x86_64::Cvtdq2psXRegXReg>(xn.machine_reg(), half.machine_reg());
+  GenRaw<x86_64::PandXRegXReg>(msb.machine_reg(), xn.machine_reg());
+  GenRaw<x86_64::AddpsXRegXReg>(xn.machine_reg(), msb.machine_reg());
+}
+
 void HeavyOptimizerFrontend::AdvSimdTwoRegMiscLowering(const Decoder::AdvSimdTwoRegMiscArgs& args) {
   if (!success()) {
     return;
@@ -11773,10 +11796,7 @@ void HeavyOptimizerFrontend::AdvSimdTwoRegMiscLowering(const Decoder::AdvSimdTwo
     // Branchless mirror of the validated lite lowering
     // (lite_translator.h::AdvSimdTwoRegMisc kScvtfV/kUcvtfV, FP32 path):
     //   SCVTF: a single CVTDQ2PS — x86 signed int32 -> FP32 matches ARM.
-    //   UCVTF: CVTDQ2PS treats the input as signed, so lanes with bit31 set
-    //          come out negative; recover the unsigned value by adding 2^32
-    //          (FP32 bits 0x4F800000) per lane wherever bit31 was set
-    //          (PSRAD 31 mask), which is exact for the [2^31, 2^32) range.
+    //   UCVTF: lanes with bit31 set go through half their value (GenUcvtfSingle).
     // The FP64 .2D form (branchy per-lane in lite) and FP16 bail to
     // lite→interp, mirroring the lite FP32-only fast path.
     case Decoder::AdvSimdTwoRegMiscOpcode::kScvtfV:
@@ -11795,17 +11815,7 @@ void HeavyOptimizerFrontend::AdvSimdTwoRegMiscLowering(const Decoder::AdvSimdTwo
         SetVRegFull(args.rd, xn, args.q);
         return;
       }
-      // UCVTF V: CVTDQ2PS + per-lane 2^32 addend for MSB-set lanes.
-      FpRegister msb = AllocTempSimdReg();
-      FpRegister addend = AllocTempSimdReg();
-      GenRaw<x86_64::MovdqaXRegXReg>(msb.machine_reg(), xn.machine_reg());
-      GenRaw<x86_64::PsradXRegImm>(msb.machine_reg(), int8_t{31});           // 0 or all-1s
-      GenRaw<x86_64::Cvtdq2psXRegXReg>(xn.machine_reg(), xn.machine_reg());  // signed convert
-      Register gp = std::get<0>(Gen<x86_64::MovlRegImm>(static_cast<int32_t>(0x4F800000)));  // 2^32
-      GenRaw<x86_64::MovdXRegReg>(addend.machine_reg(), gp);
-      GenRaw<x86_64::PshufdXRegXRegImm>(addend.machine_reg(), addend.machine_reg(), int8_t{0x00});
-      GenRaw<x86_64::PandXRegXReg>(addend.machine_reg(), msb.machine_reg());  // 2^32 where MSB set
-      GenRaw<x86_64::AddpsXRegXReg>(xn.machine_reg(), addend.machine_reg());
+      GenUcvtfSingle(xn);
       SetVRegFull(args.rd, xn, args.q);
       return;
     }
@@ -12803,18 +12813,7 @@ void HeavyOptimizerFrontend::AdvSimdScalarTwoRegMisc(const Decoder::AdvSimdScala
       SetVRegFull(args.rd, xn, /*q=*/false);
       return;
     }
-    // UCVTF: CVTDQ2PS + per-lane 2^32 addend for MSB-set lanes.
-    FpRegister msb = AllocTempSimdReg();
-    FpRegister addend = AllocTempSimdReg();
-    GenRaw<x86_64::MovdqaXRegXReg>(msb.machine_reg(), xn.machine_reg());
-    GenRaw<x86_64::PsradXRegImm>(msb.machine_reg(), int8_t{31});           // 0 or all-1s
-    GenRaw<x86_64::Cvtdq2psXRegXReg>(xn.machine_reg(), xn.machine_reg());  // signed convert
-    Register gp =
-        std::get<0>(Gen<x86_64::MovlRegImm>(static_cast<int32_t>(0x4F800000)));  // 2^32
-    GenRaw<x86_64::MovdXRegReg>(addend.machine_reg(), gp);
-    GenRaw<x86_64::PshufdXRegXRegImm>(addend.machine_reg(), addend.machine_reg(), int8_t{0x00});
-    GenRaw<x86_64::PandXRegXReg>(addend.machine_reg(), msb.machine_reg());
-    GenRaw<x86_64::AddpsXRegXReg>(xn.machine_reg(), addend.machine_reg());
+    GenUcvtfSingle(xn);
     SetVRegFull(args.rd, xn, /*q=*/false);
     return;
   }
