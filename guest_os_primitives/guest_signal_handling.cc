@@ -33,6 +33,9 @@
 #include "berberis/base/checks.h"
 #include "berberis/base/config_globals.h"
 #include "berberis/base/forever_alloc.h"
+// region digitalis
+#include "berberis/base/scoped_errno.h"
+// endregion
 #include "berberis/base/tracing.h"
 #include "berberis/guest_os_primitives/guest_signal.h"
 #include "berberis/guest_os_primitives/guest_thread.h"
@@ -153,6 +156,9 @@ static thread_local int g_handle_host_signal_depth = 0;
 
 // Can be interrupted by another HandleHostSignal!
 void HandleHostSignal(int sig, siginfo_t* info, void* context) {
+  // region digitalis
+  ScopedErrno scoped_errno;
+  // endregion
   ucontext_t* ucontext = std::bit_cast<ucontext_t*>(context);
   // region digitalis
   ++g_handle_host_signal_depth;
