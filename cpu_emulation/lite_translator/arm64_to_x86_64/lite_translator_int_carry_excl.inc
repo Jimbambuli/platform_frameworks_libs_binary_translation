@@ -403,14 +403,14 @@
       case Decoder::AtomicOp::kStlr: {
         // Store-release: x86 TSO gives release ordering for free, but ARM STLR is
         // sequentially consistent (RCsc) — it also orders the store before any
-        // later load. x86 permits StoreLoad reordering, so emit MFENCE after the
-        // store to recover that ordering (matches the standard seq-cst-store
+        // later load. x86 permits StoreLoad reordering, so a full barrier after the
+        // store recovers that ordering (matches the standard seq-cst-store
         // lowering). Without it, seq_cst guest code races flakily.
         Register data = (args.rt < 31) ? GetReg(args.rt) : AllocTempReg();
         if (!success()) return;
         if (args.rt >= 31) as_.Xorl(data, data);
         Store(lss, base, 0, data);
-        as_.Mfence();
+        DataMemoryBarrier();
         break;
       }
 

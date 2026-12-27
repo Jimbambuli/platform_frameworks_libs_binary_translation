@@ -1792,7 +1792,7 @@
       "args": [
         { "class": "Mem8", "usage": "use_def" },
         { "class": "GeneralReg8", "usage": "use_def" },
-        { "class": "FLAGS", "usage": "use_def" }
+        { "class": "FLAGS", "usage": "def" }
       ]
     },
     {
@@ -1803,7 +1803,7 @@
       "args": [
         { "class": "Mem32", "usage": "use_def" },
         { "class": "GeneralReg32", "usage": "use_def" },
-        { "class": "FLAGS", "usage": "use_def" }
+        { "class": "FLAGS", "usage": "def" }
       ]
     },
     {
@@ -1814,7 +1814,7 @@
       "args": [
         { "class": "Mem16", "usage": "use_def" },
         { "class": "GeneralReg16", "usage": "use_def" },
-        { "class": "FLAGS", "usage": "use_def" }
+        { "class": "FLAGS", "usage": "def" }
       ]
     },
     {

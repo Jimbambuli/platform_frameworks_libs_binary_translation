@@ -677,10 +677,10 @@ TEST_F(Arm64LiteTranslateRegionTest, StructuredLoadStoreInterpreterVsExpected) {
 
 // StoreLoad-ordering fix: ARM STLR is sequentially consistent (RCsc) and a full
 // DMB/DSB is a full barrier, but x86 TSO does NOT provide StoreLoad ordering. The
-// lite JIT must emit an MFENCE for STLR and for a full DMB (SY/ISH/...), while a
+// lite JIT must emit a locked instruction for STLR and for a full DMB (SY/ISH/...), while a
 // store-only DMB (ISHST) needs none (x86 gives StoreStore for free). Dropping the
 // fence caused flaky, timing/GPU-dependent lock-free corruption (Helium glyphs).
-TEST_F(Arm64LiteTranslateRegionTest, StoreLoadBarrierEmitsMfence) {
+TEST_F(Arm64LiteTranslateRegionTest, StoreLoadBarrierEmitsLockedInsn) {
   auto region_bytes = [&](uint32_t insn) -> std::string {
     static uint32_t code[1];
     code[0] = insn;
@@ -693,17 +693,20 @@ TEST_F(Arm64LiteTranslateRegionTest, StoreLoadBarrierEmitsMfence) {
     mc.AsString(&s, InstructionSize::OneByte);
     return s;
   };
-  // MFENCE = 0F AE F0.
-  auto has_mfence = [](const std::string& s) {
-    return s.find("0f ae f0") != std::string::npos || s.find("0F AE F0") != std::string::npos;
+  // LOCK XADD m32, r32 = F0 [REX] 0F C1.
+  auto has_fence = [](const std::string& s) {
+    for (size_t i = s.find("f0 "); i != std::string::npos; i = s.find("f0 ", i + 1)) {
+      if (s.compare(i + 3, 5, "0f c1") == 0 || s.compare(i + 6, 5, "0f c1") == 0) return true;
+    }
+    return false;
   };
-  EXPECT_TRUE(has_mfence(region_bytes(0x889ffc01))) << "STLR W must emit MFENCE";
-  EXPECT_TRUE(has_mfence(region_bytes(0xc89ffc01))) << "STLR X must emit MFENCE";
-  EXPECT_TRUE(has_mfence(region_bytes(0xd5033bbf))) << "DMB ISH (full) must emit MFENCE";
-  EXPECT_TRUE(has_mfence(region_bytes(0xd5033fbf))) << "DMB SY (full) must emit MFENCE";
-  EXPECT_TRUE(has_mfence(region_bytes(0xd5033f9f))) << "DSB SY (full) must emit MFENCE";
-  EXPECT_FALSE(has_mfence(region_bytes(0xd5033abf))) << "DMB ISHST (store-only) needs no MFENCE";
-  EXPECT_FALSE(has_mfence(region_bytes(0x88dffc01))) << "LDAR needs no MFENCE (x86 acquire is free)";
+  EXPECT_TRUE(has_fence(region_bytes(0x889ffc01))) << "STLR W must emit the fence";
+  EXPECT_TRUE(has_fence(region_bytes(0xc89ffc01))) << "STLR X must emit the fence";
+  EXPECT_TRUE(has_fence(region_bytes(0xd5033bbf))) << "DMB ISH (full) must emit the fence";
+  EXPECT_TRUE(has_fence(region_bytes(0xd5033fbf))) << "DMB SY (full) must emit the fence";
+  EXPECT_TRUE(has_fence(region_bytes(0xd5033f9f))) << "DSB SY (full) must emit the fence";
+  EXPECT_FALSE(has_fence(region_bytes(0xd5033abf))) << "DMB ISHST (store-only) needs no fence";
+  EXPECT_FALSE(has_fence(region_bytes(0x88dffc01))) << "LDAR needs no fence (x86 acquire is free)";
 }
 
 // Interpreter-vs-EXPECTED for fused multiply-add (FMLA/FMLS vector, FMADD/FMSUB

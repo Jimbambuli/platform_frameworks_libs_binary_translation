@@ -1864,13 +1864,13 @@ void HeavyOptimizerFrontend::LoadStoreExclusive(const Decoder::LoadStoreExclusiv
     case Decoder::AtomicOp::kStlr: {
       // Store-release: x86-TSO gives release ordering for free, but ARM STLR is
       // sequentially consistent (RCsc) and also orders the store before later
-      // loads. x86 permits StoreLoad reordering, so emit MFENCE after the store.
+      // loads. x86 permits StoreLoad reordering, so a full barrier follows the store.
       Register data = (args.rt != 31) ? GetReg(args.rt) : GetImm(0);
       if (!success()) {
         return;
       }
       Store(lss, base, 0, data);
-      GenRaw<x86_64::Mfence>();
+      DataMemoryBarrier();
       return;
     }
 
@@ -2084,26 +2084,18 @@ void HeavyOptimizerFrontend::LoadStoreExclusive(const Decoder::LoadStoreExclusiv
       // keeps only the value); nothing FLAGS-class is live across the recovery
       // edge.
       Register addend = (args.rs != 31) ? GetReg(args.rs) : GetImm(0);
-      // LOCK XADD models FLAGS as use_def (XADD writes all flags from the sum),
-      // so the frontend Gen adapter takes an explicit FLAGS operand; the value
-      // is ignored — Gen overrides it with GetFlagsRegister() — but must be
-      // passed to satisfy the operand count.
       switch (args.size) {
         case 0:
-          addend =
-              std::get<0>(Gen<x86_64::LockXaddbOpReg>({.base = base}, addend, GetFlagsRegister()));
+          addend = std::get<0>(Gen<x86_64::LockXaddbOpReg>({.base = base}, addend));
           break;
         case 1:
-          addend =
-              std::get<0>(Gen<x86_64::LockXaddwOpReg>({.base = base}, addend, GetFlagsRegister()));
+          addend = std::get<0>(Gen<x86_64::LockXaddwOpReg>({.base = base}, addend));
           break;
         case 2:
-          addend =
-              std::get<0>(Gen<x86_64::LockXaddlOpReg>({.base = base}, addend, GetFlagsRegister()));
+          addend = std::get<0>(Gen<x86_64::LockXaddlOpReg>({.base = base}, addend));
           break;
         case 3:
-          addend =
-              std::get<0>(Gen<x86_64::LockXaddqOpReg>({.base = base}, addend, GetFlagsRegister()));
+          addend = std::get<0>(Gen<x86_64::LockXaddqOpReg>({.base = base}, addend));
           break;
         default:
           UndefinedReturningVoid();
@@ -2631,8 +2623,12 @@ void HeavyOptimizerFrontend::LoadStoreExclusive(const Decoder::LoadStoreExclusiv
 }
 
 void HeavyOptimizerFrontend::DataMemoryBarrier() {
-  // Full DMB/DSB -> MFENCE: recover the StoreLoad ordering x86 TSO omits.
-  GenRaw<x86_64::Mfence>();
+  // The StoreLoad ordering x86 TSO omits. A locked instruction orders memory as MFENCE does and
+  // costs a fraction of it. It adds 0 to a field only this thread uses.
+  Gen<x86_64::LockXaddlOpReg>(
+      {.base = x86_64::kMachineRegRBP,
+       .disp = static_cast<int32_t>(offsetof(ThreadState, cpu.reservation_address))},
+      GetImm(0));
 }
 
 void HeavyOptimizerFrontend::RecordBail(BailReason reason) {

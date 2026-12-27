@@ -527,7 +527,7 @@
       "args": [
         { "class": "Mem64", "usage": "use_def" },
         { "class": "GeneralReg64", "usage": "use_def" },
-        { "class": "FLAGS", "usage": "use_def" }
+        { "class": "FLAGS", "usage": "def" }
       ]
     },
     {
