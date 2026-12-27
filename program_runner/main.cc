@@ -126,6 +126,9 @@ int main(int argc, char* argv[], [[maybe_unused]] char* envp[]) {
           // TODO(b/276787135): Make vdso and loader configurable via command line arguments.
           /* vdso_path */ nullptr,
           /* loader_path */ nullptr,
+          // region digitalis
+          argv[optind],
+          // endregion
           argc - optind,
           const_cast<const char**>(argv + optind),
           envp,
