@@ -5075,6 +5075,7 @@ class Interpreter {
         auto reduce_f = [&](float a, float b) -> float {
           switch (args.opcode) {
             case Decoder::AdvSimdThreeSameOpcode::kFaddpV:
+              FpCheckFlushedInputs({a, b});
               return FpNaNResult(a + b, {a, b});
             case Decoder::AdvSimdThreeSameOpcode::kFmaxpV:   return FmaxScalar<float>(a, b);
             case Decoder::AdvSimdThreeSameOpcode::kFminpV:   return FminScalar<float>(a, b);
@@ -5085,6 +5086,7 @@ class Interpreter {
         auto reduce_d = [&](double a, double b) -> double {
           switch (args.opcode) {
             case Decoder::AdvSimdThreeSameOpcode::kFaddpV:
+              FpCheckFlushedInputs({a, b});
               return FpNaNResult(a + b, {a, b});
             case Decoder::AdvSimdThreeSameOpcode::kFmaxpV:   return FmaxScalar<double>(a, b);
             case Decoder::AdvSimdThreeSameOpcode::kFminpV:   return FminScalar<double>(a, b);
@@ -5248,6 +5250,7 @@ class Interpreter {
             memcpy(&a, reinterpret_cast<const uint8_t*>(&src_n) + i * 8, 8);
             memcpy(&b, reinterpret_cast<const uint8_t*>(&src_m) + i * 8, 8);
             memcpy(&d, reinterpret_cast<const uint8_t*>(&dst) + i * 8, 8);
+            FpCheckFlushedInputs({a, b});
             switch (args.opcode) {
               case Decoder::AdvSimdThreeSameOpcode::kFaddV: r = FpNaNResult(a + b, {a, b}); break;
               case Decoder::AdvSimdThreeSameOpcode::kFsubV: r = FpNaNResult(a - b, {a, b}); break;
@@ -5306,6 +5309,7 @@ class Interpreter {
             memcpy(&a, reinterpret_cast<const uint8_t*>(&src_n) + i * 4, 4);
             memcpy(&b, reinterpret_cast<const uint8_t*>(&src_m) + i * 4, 4);
             memcpy(&d, reinterpret_cast<const uint8_t*>(&dst) + i * 4, 4);
+            FpCheckFlushedInputs({a, b});
             switch (args.opcode) {
               case Decoder::AdvSimdThreeSameOpcode::kFaddV: r = FpNaNResult(a + b, {a, b}); break;
               case Decoder::AdvSimdThreeSameOpcode::kFsubV: r = FpNaNResult(a - b, {a, b}); break;
@@ -5416,6 +5420,7 @@ class Interpreter {
           result = -src;
           break;
         case 0b000011:  // FSQRT
+          FpCheckFlushedInputs({src});
           result = FpNaNResult(std::sqrt(src), {src});
           break;
         case 0b000101: {  // FCVT Dd, Sn (single -> double)
@@ -5427,6 +5432,7 @@ class Interpreter {
         case 0b000111: {  // FCVT Hd, Sn (single -> half) - approximate
           // Store as half-precision using truncation to 16-bit float.
           // For simplicity, store the lower 16 bits of the float representation.
+          FpCheckFlushedInputs({src});
           uint16_t half = FpSingleToHalf(src);
           state_->cpu.v[args.rd] = 0;
           memcpy(&state_->cpu.v[args.rd], &half, 2);
@@ -5487,6 +5493,7 @@ class Interpreter {
           result = -src;
           break;
         case 0b000011:  // FSQRT
+          FpCheckFlushedInputs({src});
           result = FpNaNResult(std::sqrt(src), {src});
           break;
         case 0b000100: {  // FCVT Sd, Dn (double -> single)
@@ -5498,7 +5505,11 @@ class Interpreter {
         case 0b000111: {  // FCVT Hd, Dn (double -> half) - approximate
           // One rounding: through the single rounded to odd.
           FpCheckCompareNaNs(src, src, false);  // IOC
-          uint16_t half = FpSingleToHalf(std::bit_cast<float>(FpDoubleToFloatRtO(src)));
+          uint32_t single = FpDoubleToFloatRtO(FpFlushInput(src));
+          // Under FZ a denormal single would count as zero; the smallest normal rounds alike.
+          if (!(single & 0x7f800000u) && (single & 0x007fffffu))
+            single = (single & 0x80000000u) | 0x00800001u;
+          uint16_t half = FpSingleToHalf(std::bit_cast<float>(single));
           state_->cpu.v[args.rd] = 0;
           memcpy(&state_->cpu.v[args.rd], &half, 2);
           return;
@@ -5966,12 +5977,14 @@ class Interpreter {
         // Arm ARM FPRecpX: sign kept, exponent inverted (0 -> max-1), fraction zeroed.
         if ((args.size & 1) == 0) {
           uint32_t x = static_cast<uint32_t>(src);
+          FpCheckFlushedInputs({std::bit_cast<float>(x)});
           uint32_t exp = (x >> 23) & 0xff;
           result = (exp == 0xff && (x & 0x7fffff))
                        ? std::bit_cast<uint32_t>(FpProcessNaNs({std::bit_cast<float>(x)}))
                        : (x & 0x80000000u) | ((exp == 0 ? 0xfeu : (~exp & 0xff)) << 23);
         } else {
           uint64_t x = static_cast<uint64_t>(src);
+          FpCheckFlushedInputs({std::bit_cast<double>(x)});
           uint64_t exp = (x >> 52) & 0x7ff;
           result = (exp == 0x7ff && (x & ((uint64_t{1} << 52) - 1)))
                        ? std::bit_cast<uint64_t>(FpProcessNaNs({std::bit_cast<double>(x)}))
@@ -6130,7 +6143,7 @@ class Interpreter {
         double d;
         memcpy(&d, &src, sizeof(d));
         FpConvert<float>(d);  // the flags
-        uint32_t f_bits = FpDoubleToFloatRtO(d);
+        uint32_t f_bits = FpDoubleToFloatRtO(FpFlushInput(d));
         memcpy(&result, &f_bits, sizeof(f_bits));
         break;
       }
@@ -6229,6 +6242,7 @@ class Interpreter {
           double a, b;
           memcpy(&a, &src_n, sizeof(a));
           memcpy(&b, &src_m, sizeof(b));
+          FpCheckFlushedInputs({a, b});
           uint64_t r64;
           switch (args.opcode) {
             case Decoder::AdvSimdScalarThreeSameOpcode::kFabd: {
@@ -6268,6 +6282,7 @@ class Interpreter {
           float a, b;
           memcpy(&a, &src_n, sizeof(a));
           memcpy(&b, &src_m, sizeof(b));
+          FpCheckFlushedInputs({a, b});
           uint32_t r32;
           switch (args.opcode) {
             case Decoder::AdvSimdScalarThreeSameOpcode::kFabd: {
@@ -6702,6 +6717,7 @@ class Interpreter {
           float f;
           switch (args.opcode) {
             case Decoder::AdvSimdScalarPairwiseOpcode::kFaddpScalar:
+              FpCheckFlushedInputs({a, b});
               f = FpNaNResult(a + b, {a, b});
               break;
             case Decoder::AdvSimdScalarPairwiseOpcode::kFmaxpScalar:
@@ -6726,6 +6742,7 @@ class Interpreter {
           memcpy(&b, &hi, 8);
           switch (args.opcode) {
             case Decoder::AdvSimdScalarPairwiseOpcode::kFaddpScalar:
+              FpCheckFlushedInputs({a, b});
               d = FpNaNResult(a + b, {a, b});
               break;
             case Decoder::AdvSimdScalarPairwiseOpcode::kFmaxpScalar:
@@ -6749,6 +6766,7 @@ class Interpreter {
           memcpy(&b, &b_bits, 4);
           switch (args.opcode) {
             case Decoder::AdvSimdScalarPairwiseOpcode::kFaddpScalar:
+              FpCheckFlushedInputs({a, b});
               f = FpNaNResult(a + b, {a, b});
               break;
             case Decoder::AdvSimdScalarPairwiseOpcode::kFmaxpScalar:
@@ -7463,11 +7481,13 @@ class Interpreter {
           if (fp_esize == 4) {
             float f;
             memcpy(&f, reinterpret_cast<const uint8_t*>(&src) + i * 4, 4);
+            FpCheckFlushedInputs({f});
             float r = FpNaNResult(__builtin_sqrtf(f), {f});
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 4, &r, 4);
           } else {
             double d;
             memcpy(&d, reinterpret_cast<const uint8_t*>(&src) + i * 8, 8);
+            FpCheckFlushedInputs({d});
             double r = FpNaNResult(__builtin_sqrt(d), {d});
             memcpy(reinterpret_cast<uint8_t*>(&result) + i * 8, &r, 8);
           }
@@ -7884,6 +7904,7 @@ class Interpreter {
           for (uint8_t i = 0; i < 4; i++) {
             float f;
             memcpy(&f, reinterpret_cast<const uint8_t*>(&src) + i * 4, 4);
+            FpCheckFlushedInputs({f});
             uint16_t h = FpSingleToHalf(f);
             memcpy(reinterpret_cast<uint8_t*>(&result) + dst_off + i * 2, &h, 2);
           }
@@ -7923,7 +7944,7 @@ class Interpreter {
           double d;
           memcpy(&d, reinterpret_cast<const uint8_t*>(&src) + i * 8, 8);
           FpConvert<float>(d);  // the flags
-          uint32_t f_bits = FpDoubleToFloatRtO(d);
+          uint32_t f_bits = FpDoubleToFloatRtO(FpFlushInput(d));
           memcpy(reinterpret_cast<uint8_t*>(&result) + dst_off + i * 4, &f_bits, 4);
         }
         break;
@@ -9476,7 +9497,7 @@ class Interpreter {
   }
 
   // Arm ARM FPRecipEstimate / FPRSqrtEstimate for N = 32 or 64 bits (8-bit estimates;
-  // round-to-nearest overflow; no FPCR.FZ flushing). Raises IOC/DZC/OFC like the pseudocode;
+  // overflow as the rounding mode says). Raises IOC/DZC/OFC like the pseudocode;
   // a NaN operand goes through FPProcessNaN (IOC for a signalling NaN, FPCR.DN).
   uint64_t FpEstimate(uint64_t op, unsigned n, bool rsqrt) {
     constexpr uint64_t kFrac52 = (uint64_t{1} << 52) - 1;
@@ -9493,6 +9514,12 @@ class Interpreter {
         return std::bit_cast<uint32_t>(FpProcessNaNs<float>({x}));
       }
       return std::bit_cast<uint64_t>(FpProcessNaNs<double>({std::bit_cast<double>(op)}));
+    }
+    const uint32_t fpcr = state_->cpu.cached_fpcr;
+    const bool flush = fpcr & (1u << 24);
+    if (flush && exp == 0 && frac) {
+      fpsr |= 1u << 7;  // IDC
+      frac = 0;
     }
     if (exp == 0 && frac == 0) {
       fpsr |= 1u << 1;  // DZC
@@ -9520,7 +9547,13 @@ class Interpreter {
     }
     if (exp == 0 && !(frac >> 50)) {
       fpsr |= (1u << 2) | (1u << 4);  // OFC, IXC: |x| < 2^-(bias+1) overflows
-      return sign | inf;
+      const uint32_t rmode = (fpcr >> 22) & 3;  // nearest, +Inf, -Inf, zero
+      const bool to_inf = rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign);
+      return sign | (to_inf ? inf : inf - 1);
+    }
+    if (flush && exp >= emax - 2) {
+      fpsr |= 1u << 3;  // UFC: the result would be denormal
+      return sign;
     }
     if (exp == 0) {
       if (!(frac >> 51)) {
@@ -9599,6 +9632,7 @@ class Interpreter {
   // A host result `r` of an operation on `ops`, with Arm's NaN result if it is a NaN.
   template <typename F>
   F FpNaNResult(F r, std::initializer_list<F> ops) {
+    if (state_->cpu.cached_fpcr & (1u << 24)) FpTakeHostFlags();
     return r == r ? r : FpProcessNaNs(ops);
   }
 
@@ -9627,7 +9661,8 @@ class Interpreter {
 #if defined(__x86_64__)
     F r = addend;
     if (host_platform::kHasFMA) {  // bionic's fma has neither the rounding mode nor the flags
-      asm("vfmadd231sd %2, %1, %0" : "+x"(r) : "x"(op1), "x"(op2));
+      const uint32_t before = _mm_getcsr();
+      asm volatile("vfmadd231sd %2, %1, %0" : "+x"(r) : "x"(op1), "x"(op2));
       // Arm looks for underflow before rounding, the host after it: they differ for a result
       // rounded up to the smallest normal number.
       if (std::fabs(r) == std::numeric_limits<F>::min() && (_mm_getcsr() & 0x20)) {
@@ -9636,8 +9671,14 @@ class Interpreter {
         double cut = addend;
         asm volatile("vfmadd231sd %2, %1, %0" : "+x"(cut) : "x"(op1), "x"(op2));
         _mm_setcsr(mxcsr);
-        if (std::fabs(cut) < std::numeric_limits<F>::min())
+        if (std::fabs(cut) < std::numeric_limits<F>::min()) {
           state_->cpu.emulated_fpsr |= 1u << 3;  // UFC
+          if (mxcsr &
+              0x8000) {  // FPCR.FZ: such a result is flushed, which Arm does not call inexact
+            r = std::copysign(F{0}, r);
+            if (!(before & 0x20)) _mm_setcsr(mxcsr & ~0x20u);
+          }
+        }
       }
     } else {
       r = std::fma(op1, op2, addend);
@@ -9654,10 +9695,32 @@ class Interpreter {
     return FpProcessNaNs({addend, op1, op2});
   }
 
+  // Under FPCR.FZ, after one operation: the host's flags to FPSR, for a result flushed to zero UFC
+  // alone (the host adds inexact).
+  void FpTakeHostFlags() {
+#if defined(__x86_64__)
+    const uint32_t mxcsr = _mm_getcsr();
+    if (!(mxcsr & 0x3f)) return;
+    if (mxcsr & 0x10) _mm_setcsr(mxcsr & ~0x20u);
+    MirrorHostMxcsrToFpsr();
+    _mm_setcsr(mxcsr & ~0x3fu);
+#endif
+  }
+
+  // FPUnpack: under FPCR.FZ a denormal operand counts as zero.
+  template <typename F>
+  F FpFlushInput(F x) {
+    if (!(state_->cpu.cached_fpcr & (1u << 24))) return x;
+    FpCheckFlushedInputs({x});
+    if (std::isnan(x)) return x;
+    return std::fabs(x) < std::numeric_limits<F>::min() ? std::copysign(F{0}, x) : x;
+  }
+
   // Under FPCR.FZ Arm flushes denormal inputs and raises IDC; the host (DAZ) flushes silently.
   template <typename F>
   void FpCheckFlushedInputs(std::initializer_list<F> ops) {
     if (!(state_->cpu.cached_fpcr & (1u << 24))) return;
+    FpTakeHostFlags();
     using U = FpBitsOf<F>;
     constexpr int kFracBits = sizeof(F) == 4 ? 23 : 52;
     constexpr U kExp = (sizeof(F) == 4 ? U{0xff} : U{0x7ff}) << kFracBits;
@@ -10153,7 +10216,11 @@ class Interpreter {
     // The host's conversion has the rounding mode, the quiet NaN and the exception flags.
     if (host_platform::kHasF16C) {
       __m128 half;
-      asm("vcvtps2ph $4, %1, %0" : "=x"(half) : "x"(_mm_set_ss(f)));
+      asm volatile("vcvtps2ph $4, %1, %0" : "=x"(half) : "x"(_mm_set_ss(f)));
+      if (state_->cpu.cached_fpcr & (1u << 24)) {  // FZ does not concern a half result
+        MirrorHostMxcsrToFpsr();
+        _mm_setcsr(_mm_getcsr() & ~0x3fu);
+      }
       return static_cast<uint16_t>(_mm_cvtsi128_si32(_mm_castps_si128(half)));
     }
 #endif
@@ -10279,6 +10346,8 @@ class Interpreter {
   // The +0/-0 disambiguation is the same in both families.
   template <typename FpType>
   FpType FmaxScalar(FpType a, FpType b) {
+    a = FpFlushInput(a);
+    b = FpFlushInput(b);
     if (std::isnan(a) || std::isnan(b)) return FpProcessNaNs({a, b});
     if (a == FpType{0} && b == FpType{0}) {
       return std::signbit(a) ? b : a;
@@ -10288,6 +10357,8 @@ class Interpreter {
 
   template <typename FpType>
   FpType FminScalar(FpType a, FpType b) {
+    a = FpFlushInput(a);
+    b = FpFlushInput(b);
     if (std::isnan(a) || std::isnan(b)) return FpProcessNaNs({a, b});
     if (a == FpType{0} && b == FpType{0}) {
       return std::signbit(a) ? a : b;
