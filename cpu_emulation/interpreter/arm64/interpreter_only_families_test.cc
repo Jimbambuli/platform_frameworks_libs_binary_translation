@@ -1194,6 +1194,15 @@ TEST_F(Arm64InterpreterOnlyTest, TaggedPointerValueSurvivesInRegister) {
   EXPECT_EQ(state_.cpu.x[1], tagged);
 }
 
+// Linux gives 64-bit processes TPIDRRO_EL0 as 0.
+TEST_F(Arm64InterpreterOnlyTest, MrsTpidrroEl0) {
+  state_.cpu.x[0] = 1;
+  static const uint32_t code[] = {0xd53bd060};  // mrs x0, TPIDRRO_EL0
+  state_.cpu.insn_addr = ToGuestAddr(code);
+  InterpretInsn(&state_);
+  EXPECT_EQ(state_.cpu.x[0], 0u);
+}
+
 // MRS of the ID registers, as Linux emulates it for user space.
 TEST_F(Arm64InterpreterOnlyTest, MrsIdRegisters) {
   const struct {

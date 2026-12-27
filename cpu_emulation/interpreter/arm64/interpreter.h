@@ -527,6 +527,8 @@ class Interpreter {
     switch (sysreg) {
       case Decoder::SystemReg::kTpidrEl0:
         return state_->tls;
+      case Decoder::SystemReg::kTpidrroEl0:
+        return 0;  // Linux gives it to 32-bit processes only
       case Decoder::SystemReg::kNzcv: {
         // Convert internal flags to NZCV format: N[31] Z[30] C[29] V[28].
         uint32_t nzcv = 0;

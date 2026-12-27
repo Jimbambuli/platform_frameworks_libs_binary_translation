@@ -485,10 +485,11 @@ class Decoder {
   enum class SystemReg : uint16_t {
     // Values are computed from the op-field decomposition via SysRegEncoding() so an
     // encoding can never diverge from its (op0,op1,CRn,CRm,op2) tuple.
-    kTpidrEl0 = SysRegEncoding(3, 3, 13, 0, 2),  // TPIDR_EL0
-    kNzcv = SysRegEncoding(3, 3, 4, 2, 0),       // NZCV
-    kFpcr = SysRegEncoding(3, 3, 4, 4, 0),       // FPCR
-    kFpsr = SysRegEncoding(3, 3, 4, 4, 1),       // FPSR
+    kTpidrEl0 = SysRegEncoding(3, 3, 13, 0, 2),    // TPIDR_EL0
+    kTpidrroEl0 = SysRegEncoding(3, 3, 13, 0, 3),  // TPIDRRO_EL0
+    kNzcv = SysRegEncoding(3, 3, 4, 2, 0),         // NZCV
+    kFpcr = SysRegEncoding(3, 3, 4, 4, 0),         // FPCR
+    kFpsr = SysRegEncoding(3, 3, 4, 4, 1),         // FPSR
     // ARM ARM C5.2.6: CTR_EL0 is op2=1, DCZID_EL0 is op2=7 (NOT both op2=7).
     // A prior hand-typed swap (kCtrEl0=0xD807, kDczidEl0=0xD80F) routed mrs DCZID_EL0
     // to the CTR_EL0 handler, returning 0x8444c004 instead of 0x10 — which
