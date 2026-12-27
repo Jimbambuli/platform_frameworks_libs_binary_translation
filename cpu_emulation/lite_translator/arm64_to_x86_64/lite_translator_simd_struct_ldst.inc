@@ -137,19 +137,23 @@
       if (is_store) {
         if (q) {
           as_.Movdqu(xmm, {.base = Assembler::rbp, .disp = vt_off});
+          StartGuestAccess();
           as_.Movdqu(mem, xmm);
         } else {
           // Q=0: store low 64 bits of v[vreg].
           as_.Movq(xmm, {.base = Assembler::rbp, .disp = vt_off});
+          StartGuestAccess();
           as_.Movq(mem, xmm);
         }
       } else {
         if (q) {
+          StartGuestAccess();
           as_.Movdqu(xmm, mem);
           as_.Movdqu({.base = Assembler::rbp, .disp = vt_off}, xmm);
         } else {
           // Q=0: load 8 bytes and zero-extend the upper 64 of v[vreg].
           as_.Pxor(xmm, xmm);
+          StartGuestAccess();
           as_.Movq(xmm, mem);
           as_.Movdqu({.base = Assembler::rbp, .disp = vt_off}, xmm);
         }
