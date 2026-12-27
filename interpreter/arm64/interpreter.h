@@ -4013,8 +4013,13 @@ class Interpreter {
     void* host_addr = ToHostAddr<void>(ApplyTbi(base));
     bool need_write = (args.op != Decoder::AtomicOp::kLdxr &&
                        args.op != Decoder::AtomicOp::kLdar);
-    // Atomic ops use __atomic builtins which handle their own faults via
-    // the registered FaultyLoad/FaultyStore recovery code addresses.
+    // The access itself has no recovery code: one that would fault becomes the guest's signal here.
+    const uint8_t access_bytes = 1 << args.size;
+    if (need_write ? FaultyStoreProbe(host_addr, access_bytes)
+                   : FaultyLoad(host_addr, access_bytes).is_fault) {
+      HandleMemoryFault(base);
+      return;
+    }
 
     switch (args.op) {
       case Decoder::AtomicOp::kLdxr:

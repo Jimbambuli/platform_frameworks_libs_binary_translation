@@ -72,6 +72,7 @@ extern "C" bool FaultyStore8(void*, uint64_t);
 extern "C" bool FaultyStore16(void*, uint64_t);
 extern "C" bool FaultyStore32(void*, uint64_t);
 extern "C" bool FaultyStore64(void*, uint64_t);
+extern "C" bool FaultyStoreProbe8(void*);
 extern "C" char g_faulty_store_recovery;
 
 __asm__(
@@ -101,6 +102,13 @@ FaultyStore32:
    .balign 16
 FaultyStore64:
    movq %rsi, (%rdi)
+   movl $0, %eax
+   ret
+
+   .globl FaultyStoreProbe8
+   .balign 16
+FaultyStoreProbe8:
+   lock orb $0, (%rdi)
    movl $0, %eax
    ret
 
@@ -166,6 +174,10 @@ bool FaultyStore(void* addr, uint8_t data_bytes, uint64_t value) {
   return is_fault;
 }
 
+bool FaultyStoreProbe(void* addr, uint8_t data_bytes) {
+  return FaultyStoreProbe8(addr) || FaultyStoreProbe8(static_cast<char*>(addr) + data_bytes - 1);
+}
+
 void AddFaultyMemoryAccessRecoveryCode() {
   InitExtraRecoveryCodeUnsafe({
       MakePairAdapter(&FaultyLoad8, &g_faulty_load_recovery),
@@ -176,6 +188,7 @@ void AddFaultyMemoryAccessRecoveryCode() {
       MakePairAdapter(&FaultyStore16, &g_faulty_store_recovery),
       MakePairAdapter(&FaultyStore32, &g_faulty_store_recovery),
       MakePairAdapter(&FaultyStore64, &g_faulty_store_recovery),
+      MakePairAdapter(&FaultyStoreProbe8, &g_faulty_store_recovery),
   });
 }
 
